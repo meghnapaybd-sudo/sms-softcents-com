@@ -1,0 +1,773 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Softcents SMS Gateway & Compatibility REST API",
+    "version": "2.1.0",
+    "description": "### Official Public Interactive API Documentation for Softcents SMS Platform\n\nSupports both **Softcents Native REST API** (`/api/v1/*`) and **100% BulkSMSBD Drop-In Compatibility Gateway** (`/api/smsapi`, `/api/getBalanceApi`, etc.).\n\n---\n#### ⚡ BulkSMSBD Drop-In Compatibility Gateway:\n**Customer শুধু ৩টি জিনিস পরিবর্তন করবেন:**\n1. **API URL:** `https://sms.softcents.com/api/smsapi`\n2. **API Key:** আপনার Softcents API Key (`client_secret`)\n3. **Sender ID:** আপনার অনুমোদিত Sender ID\n\n---\n#### 🔐 Authentication Methods:\n- **BulkSMSBD APIs:** `api_key` query or body parameter\n- **Native REST APIs:** `clientId` and `clientSecret` parameters or HTTP Headers",
+    "contact": {
+      "name": "Softcents Support Team",
+      "email": "support@softcents.com",
+      "url": "https://sms.softcents.com/contact-us"
+    },
+    "license": {
+      "name": "Proprietary",
+      "url": "https://sms.softcents.com/term/services"
+    }
+  },
+  "servers": [
+    {
+      "url": "https://sms.softcents.com",
+      "description": "Production Server (Live Gateway)"
+    }
+  ],
+  "tags": [
+    {
+      "name": "BulkSMSBD Compatibility Gateway",
+      "description": "100% drop-in replacement endpoints mirroring bulksmsbd.net (Parameters: api_key, senderid, number, message). Responses: 202, 1001-1032."
+    },
+    {
+      "name": "Softcents Native REST API",
+      "description": "High-throughput enterprise REST API endpoints (/api/v1/send-sms, /api/v1/check-balance)."
+    },
+    {
+      "name": "Gateways & Operator Balances",
+      "description": "Inquire telecom operator balances across connected telco routes."
+    },
+    {
+      "name": "Webhooks & Delivery Reports",
+      "description": "Two-way incoming SMS handlers and real-time delivery status reports."
+    }
+  ],
+  "paths": {
+    "/api/smsapi": {
+      "post": {
+        "tags": [
+          "BulkSMSBD Compatibility Gateway"
+        ],
+        "summary": "BulkSMSBD Send SMS (POST)",
+        "description": "Dispatches single or bulk SMS using BulkSMSBD parameter conventions. Returns BulkSMSBD standard JSON response (`response_code: 202` on success).",
+        "operationId": "bulkSmsSendPost",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "api_key",
+                  "number",
+                  "message"
+                ],
+                "properties": {
+                  "api_key": {
+                    "type": "string",
+                    "description": "Your Softcents API Key (Client Secret)",
+                    "example": "d6bca977-c6af-41e7-b3d4-750dfc9696da"
+                  },
+                  "senderid": {
+                    "type": "string",
+                    "description": "Approved Sender ID or Virtual Number",
+                    "example": "017XXXXXXXX"
+                  },
+                  "number": {
+                    "type": "string",
+                    "description": "Recipient phone number(s) (e.g. 8801700000000 or 8801700...,8801800...)",
+                    "example": "8801700000000"
+                  },
+                  "message": {
+                    "type": "string",
+                    "description": "SMS message text content (URL-encoded if contains special characters)",
+                    "example": "Hello from Softcents BulkSMSBD API!"
+                  },
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "text",
+                      "unicode"
+                    ],
+                    "default": "text",
+                    "description": "Message type (text for English GSM, unicode for Bengali UTF-8)"
+                  }
+                }
+              }
+            },
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "api_key",
+                  "number",
+                  "message"
+                ],
+                "properties": {
+                  "api_key": {
+                    "type": "string",
+                    "example": "d6bca977-c6af-41e7-b3d4-750dfc9696da"
+                  },
+                  "senderid": {
+                    "type": "string",
+                    "example": "017XXXXXXXX"
+                  },
+                  "number": {
+                    "type": "string",
+                    "example": "8801700000000"
+                  },
+                  "message": {
+                    "type": "string",
+                    "example": "Hello from Softcents BulkSMSBD API!"
+                  },
+                  "type": {
+                    "type": "string",
+                    "default": "text"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "BulkSMSBD standard response code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "response_code": {
+                      "type": "integer",
+                      "example": 202,
+                      "description": "202 = Success, 1002 = Sender ID invalid, 1003 = Missing fields, 1007 = Insufficient balance, 1011 = Invalid API Key, 1032 = IP not whitelisted"
+                    },
+                    "message_id": {
+                      "type": "integer",
+                      "example": 5918234
+                    },
+                    "success": {
+                      "type": "string",
+                      "example": "SMS Sent Successfully"
+                    },
+                    "status": {
+                      "type": "string",
+                      "example": "success"
+                    },
+                    "balance": {
+                      "type": "number",
+                      "example": 120.0
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "BulkSMSBD Compatibility Gateway"
+        ],
+        "summary": "BulkSMSBD Send SMS (GET)",
+        "description": "Sends SMS directly via URL query parameters, identical to BulkSMSBD GET format.",
+        "operationId": "bulkSmsSendGet",
+        "parameters": [
+          {
+            "name": "api_key",
+            "in": "query",
+            "required": true,
+            "description": "Softcents Client Secret Key",
+            "schema": {
+              "type": "string",
+              "example": "d6bca977-c6af-41e7-b3d4-750dfc9696da"
+            }
+          },
+          {
+            "name": "senderid",
+            "in": "query",
+            "required": false,
+            "description": "Approved Sender ID",
+            "schema": {
+              "type": "string",
+              "example": "017XXXXXXXX"
+            }
+          },
+          {
+            "name": "number",
+            "in": "query",
+            "required": true,
+            "description": "Recipient Mobile Number",
+            "schema": {
+              "type": "string",
+              "example": "8801700000000"
+            }
+          },
+          {
+            "name": "message",
+            "in": "query",
+            "required": true,
+            "description": "SMS Text Body",
+            "schema": {
+              "type": "string",
+              "example": "Testing BulkSMSBD GET API"
+            }
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "required": false,
+            "description": "text or unicode",
+            "schema": {
+              "type": "string",
+              "default": "text"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "BulkSMSBD Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "response_code": {
+                      "type": "integer",
+                      "example": 202
+                    },
+                    "message_id": {
+                      "type": "integer",
+                      "example": 5918234
+                    },
+                    "success": {
+                      "type": "string",
+                      "example": "SMS Sent Successfully"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/smsapimany": {
+      "post": {
+        "tags": [
+          "BulkSMSBD Compatibility Gateway"
+        ],
+        "summary": "BulkSMSBD Many-to-Many SMS API (JSON Array)",
+        "description": "Sends different custom messages to different mobile numbers in a single API call.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "api_key",
+                  "messages"
+                ],
+                "properties": {
+                  "api_key": {
+                    "type": "string",
+                    "example": "d6bca977-c6af-41e7-b3d4-750dfc9696da"
+                  },
+                  "senderid": {
+                    "type": "string",
+                    "example": "017XXXXXXXX"
+                  },
+                  "messages": {
+                    "type": "string",
+                    "description": "JSON string: [{\"to\":\"88017...\",\"message\":\"Hi User 1\"},{\"to\":\"88018...\",\"message\":\"Hi User 2\"}]",
+                    "example": "[{\"to\":\"8801700000000\",\"message\":\"Hi Rahim, OTP is 4829\"}]"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "BulkSMSBD Response Code 202"
+          }
+        }
+      }
+    },
+    "/api/getBalanceApi": {
+      "get": {
+        "tags": [
+          "BulkSMSBD Compatibility Gateway"
+        ],
+        "summary": "BulkSMSBD Credit Balance (GET)",
+        "description": "Inquires user credit balance matching BulkSMSBD format: `{\"response_code\": 200, \"balance\": 120, \"status\": \"success\"}`.",
+        "parameters": [
+          {
+            "name": "api_key",
+            "in": "query",
+            "required": true,
+            "description": "Softcents Client Secret Key",
+            "schema": {
+              "type": "string",
+              "example": "d6bca977-c6af-41e7-b3d4-750dfc9696da"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Balance retrieved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "response_code": {
+                      "type": "integer",
+                      "example": 200
+                    },
+                    "balance": {
+                      "type": "number",
+                      "example": 120.0
+                    },
+                    "status": {
+                      "type": "string",
+                      "example": "success"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "BulkSMSBD Compatibility Gateway"
+        ],
+        "summary": "BulkSMSBD Credit Balance (POST)",
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "api_key"
+                ],
+                "properties": {
+                  "api_key": {
+                    "type": "string",
+                    "example": "d6bca977-c6af-41e7-b3d4-750dfc9696da"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Balance response"
+          }
+        }
+      }
+    },
+    "/api/getDeliveryReportApi": {
+      "get": {
+        "tags": [
+          "BulkSMSBD Compatibility Gateway"
+        ],
+        "summary": "BulkSMSBD Delivery Report (GET)",
+        "parameters": [
+          {
+            "name": "api_key",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "message_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "5918234"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Delivery status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "response_code": {
+                      "type": "integer",
+                      "example": 200
+                    },
+                    "status": {
+                      "type": "string",
+                      "example": "DELIVERED"
+                    },
+                    "message_id": {
+                      "type": "string",
+                      "example": "5918234"
+                    },
+                    "success": {
+                      "type": "string",
+                      "example": "Delivery Report Retrieved Successfully"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/send-sms": {
+      "post": {
+        "tags": [
+          "Softcents Native REST API"
+        ],
+        "summary": "Send SMS (Native REST POST)",
+        "description": "High-throughput enterprise SMS dispatch endpoint supporting single or comma-separated bulk recipients.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "clientId",
+                  "clientSecret",
+                  "mobile",
+                  "message"
+                ],
+                "properties": {
+                  "clientId": {
+                    "type": "string",
+                    "description": "Softcents Client Account ID",
+                    "example": "000470"
+                  },
+                  "clientSecret": {
+                    "type": "string",
+                    "description": "Softcents Client Secret Key",
+                    "example": "d6bca977-c6af-41e7-b3d4-750dfc9696da"
+                  },
+                  "mobile": {
+                    "type": "string",
+                    "description": "Recipient number(s) (8801700000000 or comma-separated)",
+                    "example": "8801700000000"
+                  },
+                  "message": {
+                    "type": "string",
+                    "description": "SMS message body",
+                    "example": "Hello! Your verification code is 849201"
+                  },
+                  "senderId": {
+                    "type": "string",
+                    "description": "Approved Sender ID or Virtual Number",
+                    "example": "017XXXXXXXX"
+                  },
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "text",
+                      "unicode"
+                    ],
+                    "default": "text"
+                  }
+                }
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "clientId",
+                  "clientSecret",
+                  "mobile",
+                  "message"
+                ],
+                "properties": {
+                  "clientId": {
+                    "type": "string",
+                    "example": "000470"
+                  },
+                  "clientSecret": {
+                    "type": "string",
+                    "example": "d6bca977-c6af-41e7-b3d4-750dfc9696da"
+                  },
+                  "mobile": {
+                    "type": "string",
+                    "example": "8801700000000"
+                  },
+                  "message": {
+                    "type": "string",
+                    "example": "Hello! Your verification code is 849201"
+                  },
+                  "senderId": {
+                    "type": "string",
+                    "example": "017XXXXXXXX"
+                  },
+                  "type": {
+                    "type": "string",
+                    "default": "text"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success Response (Code 1000)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "integer",
+                      "example": 200
+                    },
+                    "response_code": {
+                      "type": "integer",
+                      "example": 1000
+                    },
+                    "error_code": {
+                      "type": "string",
+                      "example": "SUCCESS"
+                    },
+                    "success": {
+                      "type": "boolean",
+                      "example": true
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "SMS sent successfully."
+                    },
+                    "balance": {
+                      "type": "number",
+                      "example": 145.2
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication Failed (Code 1001)"
+          },
+          "403": {
+            "description": "IP Whitelist Denied or API Disabled (Code 1002)"
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Softcents Native REST API"
+        ],
+        "summary": "Send SMS (Native REST GET)",
+        "parameters": [
+          {
+            "name": "clientId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "000470"
+            }
+          },
+          {
+            "name": "clientSecret",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "d6bca977-c6af-41e7-b3d4-750dfc9696da"
+            }
+          },
+          {
+            "name": "mobile",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "8801700000000"
+            }
+          },
+          {
+            "name": "message",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Verification code: 192834"
+            }
+          },
+          {
+            "name": "senderId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "example": "017XXXXXXXX"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "SMS Dispatched"
+          }
+        }
+      }
+    },
+    "/api/v1/check-balance": {
+      "get": {
+        "tags": [
+          "Softcents Native REST API"
+        ],
+        "summary": "Check Account Balance (Native GET)",
+        "parameters": [
+          {
+            "name": "clientId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "000470"
+            }
+          },
+          {
+            "name": "clientSecret",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "d6bca977-c6af-41e7-b3d4-750dfc9696da"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Balance retrieved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "integer",
+                      "example": 200
+                    },
+                    "response_code": {
+                      "type": "integer",
+                      "example": 1000
+                    },
+                    "balance": {
+                      "type": "number",
+                      "example": 120.0
+                    },
+                    "currency": {
+                      "type": "string",
+                      "example": "BDT"
+                    },
+                    "success": {
+                      "type": "boolean",
+                      "example": true
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Softcents Native REST API"
+        ],
+        "summary": "Check Account Balance (Native POST)",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "clientId",
+                  "clientSecret"
+                ],
+                "properties": {
+                  "clientId": {
+                    "type": "string",
+                    "example": "000470"
+                  },
+                  "clientSecret": {
+                    "type": "string",
+                    "example": "d6bca977-c6af-41e7-b3d4-750dfc9696da"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Balance retrieved"
+          }
+        }
+      }
+    },
+    "/api/v1/gateways/balances": {
+      "get": {
+        "tags": [
+          "Gateways & Operator Balances"
+        ],
+        "summary": "Check All Telecom Gateways Balances",
+        "description": "Queries real-time balance for Grameenphone, Banglalink, Robi, and Teletalk operator routes.",
+        "responses": {
+          "200": {
+            "description": "Operator balances summary"
+          }
+        }
+      }
+    },
+    "/api/v1/incoming-sms": {
+      "post": {
+        "tags": [
+          "Webhooks & Delivery Reports"
+        ],
+        "summary": "Incoming Two-Way SMS Webhook",
+        "description": "Receives inbound SMS payloads forwarded by GSM modems or telco operators.",
+        "responses": {
+          "200": {
+            "description": "Webhook received successfully"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "ApiKeyQuery": {
+        "type": "apiKey",
+        "in": "query",
+        "name": "api_key",
+        "description": "BulkSMSBD API Key / Softcents Client Secret in Query Parameter"
+      },
+      "ClientIdQuery": {
+        "type": "apiKey",
+        "in": "query",
+        "name": "clientId",
+        "description": "Softcents Account Client ID"
+      },
+      "ClientSecretQuery": {
+        "type": "apiKey",
+        "in": "query",
+        "name": "clientSecret",
+        "description": "Softcents Client Secret Key"
+      }
+    }
+  }
+}
