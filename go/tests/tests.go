@@ -19,6 +19,7 @@ func New(t testing.TB, with ...laraveltest.Option) *laraveltest.Client {
 			// SQLite in memory per test client; production uses PostgreSQL.
 			"DATABASE_URL":      "sqlite:database/testing.sqlite",
 			"SMS_GATEWAY":       "mock",
+			"PAYMENTS_MOCK":     "true",
 			"SMS_DLR_SECRET":    "test-dlr-secret",
 			"FEATURE_STORE":     "memory",
 			"INERTIA_SSR":       "false",

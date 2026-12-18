@@ -10,6 +10,17 @@ interface Props {
 export default function Contacts({ contacts, groups }: Props) {
     return (
         <Layout title="Contacts">
+            <div className="mb-6 flex flex-wrap items-center gap-3 text-sm">
+                <Form action="/contacts/import" method="post" encType="multipart/form-data" className="flex items-center gap-2">
+                    {({ processing }) => (<>
+                        <input type="file" name="file" accept=".csv,.xlsx" required className="text-sm" />
+                        <button type="submit" disabled={processing} className={buttonClass}>Import (CSV/XLSX)</button>
+                    </>)}
+                </Form>
+                <a href="/contacts/export" className="underline">Export CSV</a>
+                <a href="/contacts/export?format=xlsx" className="underline">Export XLSX</a>
+                <a href="/contacts/template" className="underline">Template</a>
+            </div>
             <div className="mb-8 grid gap-4 lg:grid-cols-2">
                 <div className={cardClass}>
                     <h2 className="mb-3 font-semibold">নতুন Contact</h2>

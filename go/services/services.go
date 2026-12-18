@@ -20,6 +20,11 @@ type Services struct {
 	// DLRSecret is the shared secret a provider presents to the DLR webhook.
 	// Empty rejects every webhook call.
 	DLRSecret string
+	// PaymentsMock enables mock online-payment checkout (test/dev only).
+	// Live gateway wiring stays off until credentials + approval.
+	PaymentsMock bool
+	// PaymentsWebhookSecret verifies payment webhooks; empty = fail closed.
+	PaymentsWebhookSecret string
 }
 
 func New(env *config.Env, app *laravel.App) Services {
@@ -35,7 +40,9 @@ func New(env *config.Env, app *laravel.App) Services {
 			MaskingPaisa:    int64(env.Int("SMS_MASKING_RATE_PAISA", 45)),
 			NonMaskingPaisa: int64(env.Int("SMS_NONMASKING_RATE_PAISA", 35)),
 		},
-		DLRSecret: env.String("SMS_DLR_SECRET"),
+		DLRSecret:             env.String("SMS_DLR_SECRET"),
+		PaymentsMock:          env.Bool("PAYMENTS_MOCK", false),
+		PaymentsWebhookSecret: env.String("PAYMENTS_WEBHOOK_SECRET"),
 	}
 }
 

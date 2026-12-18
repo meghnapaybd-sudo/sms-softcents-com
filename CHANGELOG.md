@@ -1,5 +1,15 @@
 # CHANGELOG
 
+## 2026-12-18 night — GitHub initial upload
+- Private repo meghnapaybd-sudo/sms-softcents-com (main): agent-ready docs
+  (2a7d973), sanitized PHP source under php/ in 5 parts (0929f75..adc4609),
+  Laravel Go app under go/ (e01c9d3) — 713 files total.
+- Excluded: .env, credentials, customer data, vendor/node_modules, and 478
+  binary/minified public-asset files over snapshot limits. Secret-scan
+  re-run before push; a UUID API key in a public docs view and seeder UUIDs
+  were sanitized in the staging copy only (rotate/check recommended).
+
+
 ## 2026-12-18
 - Migration started: public inventory of sms.softcents.com (200, nginx, pricing/features),
   Bangla migration plan, Laravel Go v0.4.0 core scaffold begun locally (mock gateway only).
@@ -62,3 +72,26 @@
   hashing). Mock gateway only; no real SMS/payment/balance.
 - GitHub meghnapaybd-sudo/sms-softcents-com still 404 via connector at last
   check; staging remains push-ready, nothing pushed to any public repo.
+
+## 2026-12-18 night — parity phase 2 (WHMCS, reseller, CMS, payments structure, import/export, queue/scheduler)
+- WHMCS provisioning API: ping/resources/lookup/provision (reuse_and_credit,
+  plan snapshot, sender clone shared/exclusive, client_secret shown once,
+  hash-only stored)/show/credit (idempotent by reference, SP debited)/
+  suspend/unsuspend/terminate/package/password. Bearer API-key operator
+  auth (admin/SP), IP whitelist, admin targets never modifiable.
+- Impersonation (login-as with session stack + return-to-admin + banner),
+  white-label settings, reseller profit credit inside send transaction
+  (ancestors earn rate difference) + profit/loss report with presets.
+- CMS: public about/privacy/refund/terms/blogs/faqs/services/contact,
+  newsletter subscribe, contact messages, admin CMS CRUD.
+- Online payments STRUCTURE only: gateway CRUD (config_ref = env var name,
+  never secret values), mock checkout (PAYMENTS_MOCK), once-only credit,
+  PipraPay/SSLCommerz/bKash webhook endpoints fail-closed without
+  PAYMENTS_WEBHOOK_SECRET + valid HMAC. No live wiring/transactions.
+- Contacts CSV/XLSX import (header skipped, number|name|email), contacts/
+  reports CSV+XLSX export, import template download.
+- Queue worker (database driver, queue `sms`) + scheduler commands
+  (redispatch queued, low-balance report, plan expiry) as systemd units
+  sms-go-queue / sms-go-schedule on the test deploy.
+- Tests: 35 pass (vet + types + build clean). Server E2E new test user
+  76/76 steps pass; pages ~4-7ms server-local; live PHP untouched (200).

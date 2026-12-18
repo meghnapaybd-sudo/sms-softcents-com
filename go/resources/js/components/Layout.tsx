@@ -5,6 +5,7 @@ import type { User } from '../types';
 interface SharedProps {
     name?: string;
     auth?: { user?: User | null };
+    impersonator?: { id: number; name: string } | null;
     [key: string]: unknown;
 }
 
@@ -12,6 +13,7 @@ export default function Layout({ title, children }: { title: string; children: R
     const page = usePage<SharedProps>();
     const user = page.props.auth?.user;
     const toast = page.flash?.toast;
+    const impersonator = page.props.impersonator;
 
     return (
         <div className="min-h-screen bg-slate-50 text-slate-900">
@@ -35,6 +37,9 @@ export default function Layout({ title, children }: { title: string; children: R
                                 <Link href="/inbox" className="hover:text-emerald-700">Inbox</Link>
                                 <Link href="/tickets" className="hover:text-emerald-700">Support</Link>
                                 <Link href="/billing" className="hover:text-emerald-700">Billing</Link>
+                                <Link href="/gateways" className="hover:text-emerald-700">Gateways</Link>
+                                <Link href="/reseller/profit-loss" className="hover:text-emerald-700">Profit/Loss</Link>
+                                <Link href="/reseller/white-label" className="hover:text-emerald-700">White Label</Link>
                                 <Link href="/reseller" className="hover:text-emerald-700">Reseller</Link>
                                 <Link href="/api-keys" className="hover:text-emerald-700">API Keys</Link>
                                 {user.role === 'admin' && (
@@ -62,6 +67,12 @@ export default function Layout({ title, children }: { title: string; children: R
                     )}
                 </div>
             </header>
+            {impersonator && (
+                <div className="border-b border-amber-300 bg-amber-100 px-4 py-2 text-center text-sm text-amber-900">
+                    আপনি <strong>{impersonator.name}</strong> হিসেবে login করে আছেন।{' '}
+                    <Link href="/return-to-admin" className="font-medium underline">নিজের account-এ ফিরুন</Link>
+                </div>
+            )}
             <main className="mx-auto max-w-6xl px-4 py-8">
                 <h1 className="mb-6 text-2xl font-bold">{title}</h1>
                 {typeof toast === 'string' && (

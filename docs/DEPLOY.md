@@ -29,3 +29,11 @@ until a real provider is implemented and approved by Sophia.
   (store outside git; dumps contain customer data — never commit).
 - Restore: put source/config back, import DB dump into a fresh DB, verify login + reports
   on a test hostname before touching the live domain. TBD exact aaPanel steps after inventory.
+
+## Queue + scheduler (test deploy, mock only)
+systemd units sms-go-queue (`app queue:work --queue=sms`, database driver)
+and sms-go-schedule (`app schedule:work`: redispatch queued every minute,
+low-balance report twice daily, plan expiry daily). Manage with
+`systemctl status|restart sms-go-queue sms-go-schedule` or aaPanel.
+PAYMENTS_MOCK=true only on the test deploy; live payment wiring stays off
+until Sophia approval + gateway credentials.

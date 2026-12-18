@@ -14,6 +14,7 @@ import (
 	"app/database/migrations"
 	"app/database/schema"
 	"app/database/seeders"
+	"app/handlers/reseller"
 	"app/jobs"
 	"app/listeners"
 	"app/models"
@@ -59,8 +60,9 @@ func Options() laravel.Options {
 
 func share(r *web.Request) (inertia.Props, error) {
 	return inertia.Props{
-		"name":      config.From(r).App.Name,
-		"status":    r.Session().Get("status"),
-		"auth.user": models.CurrentUser(r),
+		"name":         config.From(r).App.Name,
+		"status":       r.Session().Get("status"),
+		"auth.user":    models.CurrentUser(r),
+		"impersonator": reseller.ImpersonatorBanner(r),
 	}, nil
 }

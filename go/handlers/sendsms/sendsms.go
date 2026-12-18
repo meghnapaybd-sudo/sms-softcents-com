@@ -20,6 +20,7 @@ type SendForm struct {
 	SenderID   *int64 `json:"sender_id"`
 	Recipients string `json:"recipients"`
 	Body       string `json:"body"`
+	Queued     bool   `json:"queued"`
 }
 
 func (f *SendForm) Rules() validation.Rules {
@@ -62,7 +63,14 @@ func Store(r *web.Request) *web.Response {
 	}
 
 	svc := services.From(r)
-	result, err := actions.SendSMS(r, svc.Gateway, svc.Rates, actions.SendInput{
+	rates := svc.Rates
+	if user.MaskingRatePaisa > 0 {
+		rates.MaskingPaisa = user.MaskingRatePaisa
+	}
+	if user.NonMaskingRatePaisa > 0 {
+		rates.NonMaskingPaisa = user.NonMaskingRatePaisa
+	}
+	result, err := actions.SendSMS(r, svc.Gateway, rates, actions.SendInput{
 		UserID:      user.ID,
 		SenderID:    form.SenderID,
 		SenderLabel: label,
@@ -70,6 +78,7 @@ func Store(r *web.Request) *web.Response {
 		Recipients:  []string{form.Recipients},
 		Body:        form.Body,
 		Source:      "web",
+		Queued:      form.Queued,
 	})
 	if err != nil {
 		return sendError(err)

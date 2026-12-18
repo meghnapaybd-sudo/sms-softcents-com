@@ -1,6 +1,6 @@
 # HANDOFF — current state for the next agent
 
-Updated: 2026-12-18 night (Asia/Dhaka). Last commit: none yet (repo access pending).
+Updated: 2026-12-18 night (Asia/Dhaka). Repo: https://github.com/meghnapaybd-sudo/sms-softcents-com (private, branch main).
 
 ## State
 - Live PHP inventoried read-only via SSH (details: goal hidden_files/
@@ -33,16 +33,22 @@ Updated: 2026-12-18 night (Asia/Dhaka). Last commit: none yet (repo access pendi
   22 tests pass, vet/build/types clean. Parity gap still large: see
   MIGRATION_STATUS.md (SP/SSP, payments, gateways, compat APIs, inbox,
   tickets, CMS, permissions).
-- GitHub meghnapaybd-sudo/sms-softcents-com still returns 404 via connector
-  (rechecked 2026-12-18 evening; only vsms-softcents-com is visible under
-  that account) — repo may not be created, or not selected in the Muse
-  GitHub App installation. Nothing pushed; never push to public
-  softcents/sms-softcents. Docs staging synced in hidden_files/github-upload/.
+- GitHub PUSH DONE 2026-12-18 night: Sophia created the private repo and
+  selected it; initial upload on main in 7 snapshot commits (713 files):
+  docs 2a7d973, sanitized PHP source php/ 0929f75..adc4609 (5 parts),
+  Go app go/ e01c9d3. Omitted from snapshot: 478 files — binary assets
+  (images/fonts/xlsx templates, 192 non-UTF8) and minified/public asset
+  bundles (php/public/assets|web|installer) over the snapshot size limit;
+  .env/credentials/customer data excluded, secret-scan re-run before push
+  (one UUID API key in a public docs view + seeder UUIDs sanitized in the
+  staging copy only — rotate/check them). Provider also created an initial
+  commit fdd178e; our README replaced the generated one. Sync record:
+  hidden_files/repo-staging.muse-github-snapshot-sync.json. Never push to
+  public softcents/sms-softcents.
 
 ## Next tasks (priority)
-1. Sophia: verify private repo sms-softcents-com exists under meghnapaybd-sudo
-   and is selected in GitHub App installation; then push docs + sanitized PHP
-   source first, Go code after (snapshot-push procedure).
+1. Keep pushing every meaningful unit to main (snapshot-push procedure,
+   chunk under ~1.2MiB per push — larger bodies 413).
 2. Rotate Twilio + RabbitMQ credentials found hardcoded in PHP source.
 3. Close parity gaps module by module (MIGRATION_STATUS order); tests +
    per-module speed vs PHP; redeploy to /www/go/sms.softcents.com +
@@ -53,7 +59,7 @@ Updated: 2026-12-18 night (Asia/Dhaka). Last commit: none yet (repo access pendi
 5. Only after parity+tests+speed: propose backed-up domain switch; PHP last.
 
 ## Blockers / known issues
-- GitHub repo access 404 (above).
+- Binary/minified assets not in repo (snapshot limits, above).
 - Laravel Go beta: pin v0.4.0; upgrade deliberately.
 - Real gateway/payment integration needs Sophia approval; mock only in tests.
 
@@ -66,9 +72,25 @@ Updated: 2026-12-18 night (Asia/Dhaka). Last commit: none yet (repo access pendi
 - New test user E2E on server test DB: 40/40 steps pass, pages/APIs
   ~2-18ms server-local, register/login ~350ms. Rerun:
   hidden_files/e2e_test_user.py on server with DATABASE_URL from app .env.
-- GitHub repo still 404 at last connector check; push staging when access
-  appears (sanitized PHP + docs first, then Go).
+- GitHub initial upload done (see above); parity commits push as they land.
 - Next: WHMCS provisioning, online payment checkout (needs Sophia approval
   + gateway credentials), impersonation/white-label/profit credit, CMS
   pages, Excel import/export, enable queue worker systemd unit, screenshots
   when a browser is available, credential rotation (Twilio/RabbitMQ).
+
+## Night update 2 (2026-12-18) — parity phase 2 DONE
+- WHMCS provisioning API, impersonation/white-label/reseller profit,
+  CMS public+admin, gateway CRUD + mock checkout + fail-closed webhooks
+  (structure only, no live payment), contacts CSV/XLSX import/export,
+  queue worker + scheduler systemd units (sms-go-queue, sms-go-schedule,
+  database queue, mock gateway). Details in CHANGELOG.
+- 35 tests pass (vet/types/build clean). Redeployed to
+  /www/go/sms.softcents.com (127.0.0.1:18080, test DB sms_go_test);
+  new test user E2E 76/76 pass; pages ~4-7ms server-local; live PHP 200
+  untouched. Queue job verified processed by worker (18.3ms).
+- Remaining gaps: SSO/2-step register, spatie permission granularity,
+  admin gateway/tariff/queue-monitor panels, real SMS gateway drivers,
+  live payment wiring (Sophia approval + credentials), advanced reports,
+  admin sender-IP panel, CB ticket sync, screenshots (browser), credential
+  rotation (Twilio/RabbitMQ + UUID API key/seeder values), Google Doc
+  destination, domain switch (separate backed-up step after parity).

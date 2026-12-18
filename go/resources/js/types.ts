@@ -166,3 +166,27 @@ export interface Recharge {
 export interface PlanSubscribe {
     id: number; price_paisa: number; status: string; created_at: string; plan?: Plan; user?: User;
 }
+
+export interface CmsItem {
+    id: number;
+    type: string;
+    slug: string;
+    title: string;
+    excerpt?: string | null;
+    body?: string | null;
+    image_url?: string | null;
+    status: boolean;
+    created_at?: string;
+}
+
+export interface Gateway {
+    id: number;
+    user_id?: number | null;
+    name: string;
+    driver: string;
+    mode: string;
+    status: boolean;
+    is_manual: boolean;
+    charge_paisa: number;
+    currency: string;
+}

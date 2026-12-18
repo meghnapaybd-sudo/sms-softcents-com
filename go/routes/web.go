@@ -12,11 +12,14 @@ import (
 	"app/handlers/apikeys"
 	"app/handlers/billing"
 	"app/handlers/campaigns"
+	"app/handlers/cms"
 	"app/handlers/contactgroups"
 	"app/handlers/contacts"
 	"app/handlers/dashboard"
 	"app/handlers/home"
+	"app/handlers/importexport"
 	"app/handlers/inbox"
+	"app/handlers/payments"
 	"app/handlers/registrations"
 	"app/handlers/reports"
 	"app/handlers/reseller"
@@ -31,6 +34,29 @@ import (
 func Web(route *routing.Router, cfg *config.Config) {
 	route.Get("/", home.Show).Name("home")
 	route.Get("/pricing", home.Pricing).Name("pricing")
+
+	// Public CMS pages (PHP routes: about-us, blogs, contact-us,
+	// term/services, services/{id}, privacy, refund, newsletter).
+	route.Get("/about-us", cms.Page("about-us")).Name("about")
+	route.Get("/privacy", cms.Page("privacy")).Name("privacy")
+	route.Get("/refund", cms.Page("refund")).Name("refund")
+	route.Get("/term/services", cms.Page("terms")).Name("terms")
+	route.Get("/blogs", cms.List("blog", "Blogs")).Name("blogs.index")
+	route.Get("/blogs/{slug}", cms.Show("blog", "BlogShow")).Name("blogs.show")
+	route.Get("/faqs", cms.List("faq", "Faqs")).Name("faqs.index")
+	route.Get("/services", cms.List("service", "Services")).Name("services.index")
+	route.Get("/services/{slug}", cms.Show("service", "ServiceShow")).Name("services.show")
+	route.Get("/contact-us", cms.Page("contact-us")).Name("contact")
+	route.Post("/contact/store", cms.ContactStore).Name("contact.store")
+	route.Post("/newsletter", cms.NewsletterStore).Name("newsletter.store")
+
+	// Online payment webhooks (structure only, fail-closed without secret).
+	route.Post("/pipra-pay/webhook", payments.Webhook("piprapay"))
+	route.Post("/pipra-pay/webhook/plan", payments.Webhook("piprapay"))
+	route.Post("/pipra-pay/webhook/recharge", payments.Webhook("piprapay"))
+	route.Post("/ssl-commerz/payment/success", payments.Webhook("sslcommerz"))
+	route.Post("/ssl-commerz/recharge/success", payments.Webhook("sslcommerz"))
+	route.Post("/bkash/webhook", payments.Webhook("bkash"))
 
 	route.Middleware(auth.RedirectIfAuthenticated{}).Group(func(route *routing.Router) {
 		route.Get("/login", sessions.Create).Name("login")
@@ -102,6 +128,29 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Post("/admin/billing/recharges/{recharge}/approve", billing.ApproveRecharge).Name("admin.billing.recharges.approve")
 		route.Post("/admin/billing/recharges/{recharge}/reject", billing.RejectRecharge).Name("admin.billing.recharges.reject")
 		route.Post("/admin/billing/subscribes/{subscribe}/approve", billing.ApproveSubscribe).Name("admin.billing.subscribes.approve")
+
+		route.Post("/contacts/import", importexport.ImportContacts).Name("contacts.import")
+		route.Get("/contacts/export", importexport.ExportContacts).Name("contacts.export")
+		route.Get("/contacts/template", importexport.TemplateFile).Name("contacts.template")
+		route.Get("/reports/export", importexport.ExportReports).Name("reports.export")
+
+		route.Post("/reseller/children/{child}/login-as", reseller.LoginAs).Name("reseller.children.login-as")
+		route.Get("/return-to-admin", reseller.ReturnToAdmin).Name("return-to-admin")
+		route.Post("/return-to-admin", reseller.ReturnToAdmin)
+		route.Get("/reseller/white-label", reseller.WhiteLabel).Name("reseller.white-label")
+		route.Post("/reseller/white-label", reseller.WhiteLabelUpdate).Name("reseller.white-label.update")
+		route.Get("/reseller/profit-loss", reseller.ProfitLoss).Name("reseller.profit-loss")
+
+		route.Get("/gateways", payments.Gateways).Name("gateways.index")
+		route.Post("/gateways", payments.GatewayStore).Name("gateways.store")
+		route.Delete("/gateways/{gateway}", payments.GatewayDestroy).Name("gateways.destroy")
+		route.Post("/payments/checkout", payments.Checkout).Name("payments.checkout")
+		route.Post("/payments/mock/complete", payments.MockComplete).Name("payments.mock.complete")
+
+		route.Get("/admin/cms", cms.AdminIndex).Name("admin.cms.index")
+		route.Post("/admin/cms", cms.AdminStore).Name("admin.cms.store")
+		route.Put("/admin/cms/{item}", cms.AdminUpdate).Name("admin.cms.update")
+		route.Delete("/admin/cms/{item}", cms.AdminDestroy).Name("admin.cms.destroy")
 
 		route.Get("/admin", admin.Index).Name("admin.index")
 		route.Post("/admin/sender-ids/{sender}/approve", admin.ApproveSender).Name("admin.sender-ids.approve")

@@ -36,7 +36,7 @@ export default function Reseller({ children, role, balance_paisa }: {
             <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
                 <table className="w-full text-left text-sm">
                     <thead className="border-b border-slate-200 bg-slate-50">
-                        <tr><th className="px-4 py-2">User</th><th className="px-4 py-2">Role</th><th className="px-4 py-2">Balance</th><th className="px-4 py-2">Rate (mask/non)</th><th className="px-4 py-2">Recharge (paisa)</th></tr>
+                        <tr><th className="px-4 py-2">User</th><th className="px-4 py-2">Role</th><th className="px-4 py-2">Balance</th><th className="px-4 py-2">Rate (mask/non)</th><th className="px-4 py-2">Recharge (paisa)</th><th className="px-4 py-2">Login as</th></tr>
                     </thead>
                     <tbody>
                         {children.data.map((c) => (
@@ -54,10 +54,15 @@ export default function Reseller({ children, role, balance_paisa }: {
                                         <button type="submit" className="text-emerald-700 underline">Send</button>
                                     </Form>
                                 </td>
+                                <td className="px-4 py-2">
+                                    <Form action={`/reseller/children/${c.id}/login-as`} method="post">
+                                        <button type="submit" className="text-amber-700 underline">Login as</button>
+                                    </Form>
+                                </td>
                             </tr>
                         ))}
                         {children.data.length === 0 && (
-                            <tr><td colSpan={5} className="px-4 py-6 text-center text-slate-500">কোনো downline user নেই।</td></tr>
+                            <tr><td colSpan={6} className="px-4 py-6 text-center text-slate-500">কোনো downline user নেই।</td></tr>
                         )}
                     </tbody>
                 </table>

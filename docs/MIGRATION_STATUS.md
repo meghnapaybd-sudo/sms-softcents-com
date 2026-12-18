@@ -1,26 +1,26 @@
 # MIGRATION STATUS
 
-Updated: 2026-12-18 night (parity modules + E2E done). Laravel Go v0.4.0 (beta/pre-1.0).
+Updated: 2026-12-18 night (parity phase 2 + E2E 76/76 done). Laravel Go v0.4.0 (beta/pre-1.0).
 Live PHP inventoried read-only: Laravel 10.50.2 / PHP 8.2 / PostgreSQL 18 /
 RabbitMQ queue; 28 models, 104 controllers, 267 views, 41 tables, ~358 routes.
 
 | Module | PHP inventoried | Go built | Tests | Speed vs PHP | Notes |
 |---|---|---|---|---|---|
-| Public pages/pricing | yes (web 58 routes) | core scaffold | | PHP home ~1.4–2.0s public | blogs/faqs/services/testimonials/newsletter missing in Go |
+| Public pages/pricing | yes (web 58 routes) | core scaffold | | PHP home ~1.4–2.0s public | CMS pages/blogs/faqs/services/newsletter/contact DONE |
 | Auth (login/register/SSO) | yes (auth 13 routes) | core (no SSO) | | | SSO + 2-step register parity TBD |
 | Dashboard (user) | yes (user 99 routes) | core scaffold | | | most user pages missing |
-| SMS send/campaign (mock) | yes | core scaffold | 19 pass | | SendSmsJob/RabbitMQ parity missing |
-| Contacts/groups | yes (4,018 contacts) | core scaffold | | | import/export (Excel) missing |
+| SMS send/campaign (mock) | yes | core scaffold | 19 pass | | SendSmsJob on database queue + worker/scheduler units DONE (RabbitMQ driver not used in Go) |
+| Contacts/groups | yes (4,018 contacts) | core scaffold | | | CSV/XLSX import + CSV/XLSX export DONE |
 | Reports/DLR | yes | core scaffold | | | advanced reports/analytics missing |
-| HTTP API | yes (api 39 routes) | core + BulkSmsBd/SmsPanel compat + incoming | pass | compat balance ~2ms server-local | WHMCS provisioning missing; compat auth via hashed API key (PHP client_id/secret not stored) |
-| Plans/balance/recharge | yes (plans/recharges/txns) | plans+recharges+subscribes, manual approve once-only | pass | billing page ~9-14ms | PipraPay/SSLCommerz/bKash online checkout NOT wired |
+| HTTP API | yes (api 39 routes) | core + BulkSmsBd/SmsPanel compat + incoming | pass | compat balance ~2ms server-local | WHMCS provisioning DONE; compat auth via hashed API key (PHP client_id/secret not stored) |
+| Plans/balance/recharge | yes (plans/recharges/txns) | plans+recharges+subscribes, manual approve once-only | pass | billing page ~9-14ms | gateway CRUD + mock checkout + fail-closed webhooks DONE; live PipraPay/SSLCommerz/bKash NOT wired (needs credentials+approval) |
 | Sender IDs / sender IPs | yes (209 senderids) | sender IDs + IP whitelist CRUD/toggle | pass | ~10ms | admin sender-IP panel missing |
 | Templates / inbox | yes | templates CRUD+search+delete-all+toggle+popup; inbox list/read/delete + incoming webhook | pass | ~7-12ms | admin inbox sync missing |
 | Admin | yes (admin 113 routes) | core scaffold | | | gateways/tariff/queue-monitor/users missing |
-| SP / SSP reseller tiers | yes (sp 51 + ssp 46 routes) | core: downline create/rate/balance transfer | pass | | impersonation, white-label, profit credit/report, gateways missing |
+| SP / SSP reseller tiers | yes (sp 51 + ssp 46 routes) | core: downline create/rate/balance transfer | pass | | impersonation + white-label + profit credit/report + gateways DONE |
 | Support tickets | yes | user+admin tickets/replies/status | pass | ~11ms | CB ticket sync missing |
 | Roles/permissions | spatie (4 roles/83 perms) | role string only | | | permission parity missing |
-| PHP source -> GitHub | staged+scanned | pending repo access | scan done* | | repo still 404 |
+| PHP source -> GitHub | staged+scanned | PUSHED 2026-12-18 night, main, 713 files | scan done* | | docs 2a7d973, php/ 0929f75..adc4609, go/ e01c9d3; 478 binary/minified assets omitted |
 | Server deploy /www/go/... | Go 1.27.5/Node 26.15.1 installed | deployed 2026-12-18 eve, systemd sms-go, 127.0.0.1:18080 | /up+/+pricing+login 200 | warm ~5–6ms vs PHP home ~83ms same-host (caveats below) | test DB sms_go_test (PG 18), mock gateway, live untouched |
 | Domain switch / PHP removal | — | NOT started | | | separate backed-up step |
 
