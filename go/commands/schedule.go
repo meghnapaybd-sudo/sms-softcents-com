@@ -14,4 +14,8 @@ func Schedule(ctx context.Context, s *schedule.Schedule) {
 	s.Command("sms:redispatch-queued").EveryMinute()
 	s.Command("sms:low-balance-notify").TwiceDaily(0, 12)
 	s.Command("sms:expire-plans").Daily()
+	// Gateway polling; local no-ops under the mock gateway.
+	s.Command("sms:sync-inbox").EveryFiveMinutes()
+	s.Command("sms:poll-dlr").EveryFiveMinutes()
+	s.Command("sms:gateway-balance").Hourly()
 }

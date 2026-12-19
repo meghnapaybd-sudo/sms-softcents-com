@@ -1,8 +1,9 @@
-// Package payments holds online-payment STRUCTURE only: gateway records,
-// checkout session creation and webhook completion with once-only credit.
-// Live PipraPay/SSLCommerz/bKash wiring is NOT enabled: checkout requires
-// PAYMENTS_MOCK=true (test/dev) and webhooks fail closed unless a webhook
-// secret env var is configured. No real transaction can happen here.
+// Package payments holds payment gateways, checkout and webhook
+// completion with once-only credit. Live checkout runs through
+// PipraPay (SoftCents E-Pay, see piprapay.go) when its credentials are
+// wired in the server .env; PAYMENTS_MOCK=true keeps the mock flow for
+// test/dev. Other drivers' webhooks fail closed unless a webhook
+// secret env var is configured.
 package payments
 
 import (
@@ -36,20 +37,20 @@ func mockEnabled(r *web.Request) bool { return services.From(r).PaymentsMock }
 // Gateways lists gateways visible to the actor: system + own (reseller).
 func Gateways(r *web.Request) *web.Response {
 	user := models.CurrentUser(r)
-	rows, err := model.Query[models.PaymentGateway]().
-		WhereEq("status", true).OrderBy("id").Get(r)
+	rows, err := model.Query[models.PaymentGateway]().OrderBy("id").Get(r)
 	if err != nil {
 		return web.Fail(err)
 	}
 	visible := make([]models.PaymentGateway, 0, len(rows))
 	for _, g := range rows {
-		if g.UserID == nil || *g.UserID == user.ID || user.Role == models.RoleAdmin {
+		if g.UserID == nil || *g.UserID == user.ID || user.IsAdmin() {
 			visible = append(visible, g)
 		}
 	}
 	return inertia.Render("Gateways", inertia.Props{
 		"gateways": visible, "mock_enabled": mockEnabled(r),
-		"is_admin": user.Role == models.RoleAdmin,
+		"online_enabled": onlineEnabled(r),
+		"is_admin":       user.IsAdmin(),
 	})
 }
 
@@ -75,7 +76,8 @@ func (f *GatewayForm) Rules() validation.Rules {
 }
 
 var validDrivers = map[string]bool{
-	"piprapay": true, "sslcommerz": true, "bkash": true, "manual": true, "mock": true,
+	"piprapay": true, "softcentsepay": true, "sslcommerz": true,
+	"bkash": true, "manual": true, "mock": true,
 }
 
 // GatewayStore: admin creates system gateways, resellers create their own.
@@ -90,7 +92,7 @@ func GatewayStore(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	if !validDrivers[form.Driver] {
-		return web.Back().WithError("driver", "অজানা gateway driver।")
+		return web.Back().WithError("driver", "Unknown gateway driver.")
 	}
 	mode := form.Mode
 	if mode == "" {
@@ -101,7 +103,7 @@ func GatewayStore(r *web.Request) *web.Response {
 		currency = "BDT"
 	}
 	var owner *int64
-	if user.Role != models.RoleAdmin {
+	if !user.IsAdmin() {
 		owner = &user.ID
 	}
 	var configRef *string
@@ -116,7 +118,49 @@ func GatewayStore(r *web.Request) *web.Response {
 	if err := model.Create(r, &row); err != nil {
 		return web.Fail(err)
 	}
-	inertia.Flash(r, "toast", "Gateway তৈরি হয়েছে।")
+	inertia.Flash(r, "toast", "Gateway has been created.")
+	return web.Back()
+}
+
+// GatewayUpdate edits a payment gateway (old panel settings/gateways
+// Save): admin edits system gateways, resellers only their own.
+func GatewayUpdate(r *web.Request) *web.Response {
+	if err := auth.Authorize(r, models.ResellerOnly()); err != nil {
+		return web.Fail(err)
+	}
+	user := models.CurrentUser(r)
+	row, err := model.FromRoute[models.PaymentGateway](r, "gateway")
+	if err != nil {
+		return web.Fail(err)
+	}
+	if !user.IsAdmin() && (row.UserID == nil || *row.UserID != user.ID) {
+		return web.Abort(http.StatusForbidden)
+	}
+	form, err := r.Validate[GatewayForm]()
+	if err != nil {
+		return web.Fail(err)
+	}
+	if !validDrivers[form.Driver] {
+		return web.Back().WithError("driver", "Unknown gateway driver.")
+	}
+	row.Name = form.Name
+	row.Driver = form.Driver
+	if form.Mode != "" {
+		row.Mode = form.Mode
+	}
+	row.ChargePaisa = form.ChargePaisa
+	if form.Currency != "" {
+		row.Currency = form.Currency
+	}
+	if form.ConfigRef != "" {
+		row.ConfigRef = &form.ConfigRef
+	}
+	row.Status = form.Status
+	row.IsManual = form.IsManual || form.Driver == "manual"
+	if err := model.Save(r, &row); err != nil {
+		return web.Fail(err)
+	}
+	inertia.Flash(r, "toast", "Gateway has been updated.")
 	return web.Back()
 }
 
@@ -129,13 +173,13 @@ func GatewayDestroy(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	if user.Role != models.RoleAdmin && (row.UserID == nil || *row.UserID != user.ID) {
+	if !user.IsAdmin() && (row.UserID == nil || *row.UserID != user.ID) {
 		return web.Abort(http.StatusForbidden)
 	}
 	if err := model.Delete(r, &row); err != nil {
 		return web.Fail(err)
 	}
-	inertia.Flash(r, "toast", "Gateway মুছে ফেলা হয়েছে।")
+	inertia.Flash(r, "toast", "Gateway has been deleted.")
 	return web.Back()
 }
 
@@ -144,6 +188,7 @@ type CheckoutForm struct {
 	AmountPaisa int64  `json:"amount_paisa"`
 	PlanID      int64  `json:"plan_id"`
 	PaymentType string `json:"payment_type"`
+	Phone       string `json:"phone"`
 }
 
 func (f *CheckoutForm) Rules() validation.Rules {
@@ -151,11 +196,26 @@ func (f *CheckoutForm) Rules() validation.Rules {
 		rule.Field(&f.GatewayID, rule.Required),
 		rule.Field(&f.AmountPaisa, rule.Min(0)),
 		rule.Field(&f.PaymentType, rule.Max(30)),
+		rule.Field(&f.Phone, rule.Max(30)),
 	)
 }
 
-// Checkout creates a pending online payment. Without PAYMENTS_MOCK it
-// refuses: live gateway wiring needs Sophia approval + credentials.
+// gatewayChargePaisa: flat charge when set, otherwise the percentage
+// charge (legacy gateways.charge imported as percent x100).
+func gatewayChargePaisa(gateway models.PaymentGateway, amountPaisa int64) int64 {
+	if gateway.ChargePaisa > 0 {
+		return gateway.ChargePaisa
+	}
+	if gateway.ChargePercentX100 > 0 {
+		return amountPaisa * gateway.ChargePercentX100 / 10000
+	}
+	return 0
+}
+
+// Checkout creates a pending online payment and starts checkout:
+// mock completion in test/dev (PAYMENTS_MOCK), otherwise a live
+// PipraPay hosted checkout the browser redirects to. Drivers without
+// live wiring refuse instead of pretending to take money.
 func Checkout(r *web.Request) *web.Response {
 	user := models.CurrentUser(r)
 	form, err := r.Validate[CheckoutForm]()
@@ -165,14 +225,18 @@ func Checkout(r *web.Request) *web.Response {
 	gateway, err := model.Query[models.PaymentGateway]().
 		WhereEq("id", form.GatewayID).WhereEq("status", true).First(r)
 	if err != nil {
-		return web.Back().WithError("gateway_id", "Gateway পাওয়া যায়নি।")
+		return web.Back().WithError("gateway_id", "Gateway not found.")
+	}
+	if gateway.UserID != nil && *gateway.UserID != user.ID && !user.IsAdmin() {
+		return web.Back().WithError("gateway_id", "Gateway not found.")
 	}
 	if gateway.IsManual {
-		return web.Back().WithError("gateway_id", "Manual gateway-তে recharge অনুরোধ পাঠান।")
+		return web.Back().WithError("gateway_id", "Send a recharge request through the manual gateway.")
 	}
-	if !mockEnabled(r) {
+	live := !mockEnabled(r)
+	if live && !(isPipraPayDriver(gateway.Driver) && pipraPayConfigured(r)) {
 		return web.Back().WithError("gateway_id",
-			"Online payment এখনো live করা হয়নি (mock mode বন্ধ)।")
+			"Online payment is not available for this gateway yet.")
 	}
 	amount := form.AmountPaisa
 	paymentType := form.PaymentType
@@ -180,7 +244,7 @@ func Checkout(r *web.Request) *web.Response {
 	if form.PlanID > 0 {
 		plan, err := model.Find[models.Plan](r, form.PlanID)
 		if err != nil {
-			return web.Back().WithError("plan_id", "Plan পাওয়া যায়নি।")
+			return web.Back().WithError("plan_id", "Plan not found.")
 		}
 		amount = plan.PricePaisa
 		planID = &plan.ID
@@ -190,23 +254,54 @@ func Checkout(r *web.Request) *web.Response {
 		paymentType = "recharge_payment"
 	}
 	if amount < 100 {
-		return web.Back().WithError("amount_paisa", "সর্বনিম্ন ১ টাকা।")
+		return web.Back().WithError("amount_paisa", "Minimum 1 taka.")
 	}
+	charge := gatewayChargePaisa(gateway, amount)
 	raw := make([]byte, 12)
 	_, _ = rand.Read(raw)
 	ref := "mock_" + hex.EncodeToString(raw)
+	if live {
+		ref = "pending_" + hex.EncodeToString(raw)
+	}
 	row := models.OnlinePayment{
 		UserID: user.ID, GatewayID: &gateway.ID, Driver: gateway.Driver,
 		PaymentType: paymentType, PlanID: planID, AmountPaisa: amount,
-		ChargePaisa: gateway.ChargePaisa, Status: "pending", ProviderRef: &ref,
+		ChargePaisa: charge, Status: "pending", ProviderRef: &ref,
 	}
 	if err := model.Create(r, &row); err != nil {
 		return web.Fail(err)
 	}
+	if !live {
+		return web.JSON(map[string]any{
+			"status": "pending", "provider_ref": ref, "driver": gateway.Driver,
+			"amount_paisa": amount, "mock": true,
+			"complete_url": "/payments/mock/complete",
+		})
+	}
+
+	appURL := services.From(r).AppURL
+	webhookPath := "/pipra-pay/webhook/recharge"
+	if paymentType == "plan_payment" {
+		webhookPath = "/pipra-pay/webhook/plan"
+	}
+	checkoutURL, ppID, err := newPipraPayClient(r).createCheckout(r, user,
+		gateway, paymentType, amount+charge, form.Phone,
+		appURL+"/users/pipra-pay/status", appURL+webhookPath)
+	if err != nil {
+		row.Status = "failed"
+		_ = model.Save(r, &row)
+		return web.JSON(map[string]any{"status": "error",
+			"message": "Could not start online payment. Please try again."}).
+			WithStatus(http.StatusBadGateway)
+	}
+	row.ProviderRef = &ppID
+	if err := model.Save(r, &row); err != nil {
+		return web.Fail(err)
+	}
 	return web.JSON(map[string]any{
-		"status": "pending", "provider_ref": ref, "driver": gateway.Driver,
-		"amount_paisa": amount, "mock": true,
-		"complete_url": "/payments/mock/complete",
+		"status": "pending", "provider_ref": ppID, "driver": gateway.Driver,
+		"amount_paisa": amount, "charge_paisa": charge, "mock": false,
+		"checkout_url": checkoutURL,
 	})
 }
 

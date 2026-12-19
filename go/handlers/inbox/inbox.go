@@ -13,6 +13,9 @@ import (
 type Filters struct {
 	Search string `json:"search"`
 	Unread string `json:"unread"`
+	// Status is the PHP inbox filter: all | unread | read. The old
+	// unread=1 checkbox still works and maps to status=unread.
+	Status string `json:"status"`
 }
 
 func Index(r *web.Request) *web.Response {
@@ -21,9 +24,18 @@ func Index(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	status := filters.Status
+	if status == "" && filters.Unread == "1" {
+		status = "unread"
+	}
 	query := model.Query[models.InboxMessage]().WhereEq("user_id", user.ID)
-	if filters.Unread == "1" {
+	switch status {
+	case "unread":
 		query = query.WhereEq("is_read", false)
+	case "read":
+		query = query.WhereEq("is_read", true)
+	default:
+		status = "all"
 	}
 	if s := strings.TrimSpace(filters.Search); s != "" {
 		pattern := "%" + s + "%"
@@ -42,9 +54,28 @@ func Index(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	total, err := model.Query[models.InboxMessage]().
+		WhereEq("user_id", user.ID).Count(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	// Active Sender Numbers KPI: distinct receiver numbers that have
+	// received mail for this user (capped scan; KPI only).
+	receivers, err := model.Query[models.InboxMessage]().
+		WhereEq("user_id", user.ID).Limit(5000).Get(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	active := map[string]bool{}
+	for _, m := range receivers {
+		if m.Receiver != "" {
+			active[m.Receiver] = true
+		}
+	}
 	return inertia.Render("Inbox", inertia.Props{
-		"messages": messages, "unread": unread,
-		"search": filters.Search, "unreadOnly": filters.Unread == "1",
+		"messages": messages, "unread": unread, "total": total,
+		"active_senders": len(active), "status": status,
+		"search": filters.Search, "unreadOnly": status == "unread",
 	})
 }
 
@@ -73,7 +104,7 @@ func MarkAllRead(r *web.Request) *web.Response {
 			return web.Fail(err)
 		}
 	}
-	inertia.Flash(r, "toast", "সব inbox message পড়া হয়েছে বলে চিহ্নিত।")
+	inertia.Flash(r, "toast", "All inbox messages marked as read.")
 	return web.Back()
 }
 
@@ -85,7 +116,7 @@ func Destroy(r *web.Request) *web.Response {
 	if err := model.Delete(r, &msg); err != nil {
 		return web.Fail(err)
 	}
-	inertia.Flash(r, "toast", "Inbox message মুছে ফেলা হয়েছে।")
+	inertia.Flash(r, "toast", "Inbox message has been deleted.")
 	return web.Back()
 }
 

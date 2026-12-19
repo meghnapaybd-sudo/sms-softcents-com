@@ -45,9 +45,17 @@ type RedispatchQueued struct{}
 func (*RedispatchQueued) Name() string        { return "sms:redispatch-queued" }
 func (*RedispatchQueued) Description() string { return "Re-dispatch stuck queued SMS messages" }
 func (*RedispatchQueued) Run(ctx context.Context, c *console.Console) error {
+	// Due scheduled messages + stuck queued (older than 2 minutes,
+	// not scheduled in the future).
 	messages, err := model.Query[models.Message]().
 		WhereEq("status", "queued").
-		Where("created_at", "<", time.Now().Add(-2*time.Minute)).
+		WhereGroup(func(q *model.Builder[models.Message]) *model.Builder[models.Message] {
+			return q.Where("scheduled_at", "<=", time.Now()).
+				OrWhereGroup(func(q *model.Builder[models.Message]) *model.Builder[models.Message] {
+					return q.WhereNull("scheduled_at").
+						Where("created_at", "<", time.Now().Add(-2*time.Minute))
+				})
+		}).
 		Limit(500).Get(ctx)
 	if err != nil {
 		return err
@@ -63,16 +71,42 @@ func (*RedispatchQueued) Run(ctx context.Context, c *console.Console) error {
 
 type LowBalanceNotify struct{}
 
-func (*LowBalanceNotify) Name() string        { return "sms:low-balance-notify" }
-func (*LowBalanceNotify) Description() string { return "Report low-balance users (log only)" }
+func (*LowBalanceNotify) Name() string { return "sms:low-balance-notify" }
+func (*LowBalanceNotify) Description() string {
+	return "Notify low-balance users + admins (DB notification; mail fail-closed)"
+}
 func (*LowBalanceNotify) Run(ctx context.Context, c *console.Console) error {
-	count, err := model.Query[models.User]().
+	users, err := model.Query[models.User]().
 		WhereEq("status", "active").
-		Where("balance_paisa", "<", 10000).Count(ctx)
+		Where("balance_paisa", "<", 10000).Limit(500).Get(ctx)
 	if err != nil {
 		return err
 	}
-	// PHP notified the first superadmin; mail sending is not wired here.
-	c.Linef("Low-balance active users (<100 taka): %d", count)
+	notified := 0
+	for _, u := range users {
+		// Dedupe: skip if an unread low-balance notice from today exists.
+		recent, err := model.Query[models.Notification]().
+			WhereEq("notifiable_id", u.ID).
+			WhereEq("type", models.NotifyTypeLowBalance).
+			Where("created_at", ">", time.Now().Add(-12*time.Hour)).Count(ctx)
+		if err != nil {
+			return err
+		}
+		if recent > 0 {
+			continue
+		}
+		if err := models.NotifyLowBalance(ctx, u.ID, u.BalancePaisa); err == nil {
+			notified++
+		}
+	}
+	admins, err := model.Query[models.User]().
+		WhereIn("role", []models.Role{models.RoleAdmin, models.RoleSuperAdmin}).Get(ctx)
+	if err == nil {
+		for _, a := range admins {
+			_ = models.NotifyUser(ctx, a.ID, models.NotifyTypeLowBalance,
+				"Low balance summary", "Low-balance active users: see admin users list.", "/admin/users")
+		}
+	}
+	c.Linef("Low-balance active users (<100 taka): %d, notified: %d", len(users), notified)
 	return nil
 }

@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
+	"strings"
 
 	"go.laravel.com/auth"
 	"go.laravel.com/db"
@@ -38,23 +40,70 @@ func Index(r *web.Request) *web.Response {
 }
 
 type ChildForm struct {
-	Name                string `json:"name"`
-	Email               string `json:"email"`
-	Phone               string `json:"phone"`
-	Password            string `json:"password"`
-	Role                string `json:"role"`
-	MaskingRatePaisa    int64  `json:"masking_rate_paisa"`
-	NonMaskingRatePaisa int64  `json:"non_masking_rate_paisa"`
+	Name                 string  `json:"name"`
+	Username             string  `json:"username"`
+	Email                string  `json:"email"`
+	Phone                string  `json:"phone"`
+	Password             string  `json:"password"`
+	PasswordConfirmation *string `json:"password_confirmation"`
+	CompanyName          string  `json:"company_name"`
+	Role                 string  `json:"role"`
+	MaskingRatePaisa     int64   `json:"masking_rate_paisa"`
+	NonMaskingRatePaisa  int64   `json:"non_masking_rate_paisa"`
 }
 
 func (f *ChildForm) Rules() validation.Rules {
 	return validation.For(f,
 		rule.Field(&f.Name, rule.Required, rule.Max(255)),
+		rule.Field(&f.Username, rule.Max(50)),
 		rule.Field(&f.Email, rule.Required, rule.Email, rule.Max(255)),
 		rule.Field(&f.Phone, rule.Max(30)),
+		// Confirm Password is required only when the form sends the
+		// field (the reseller create/edit pages do); older callers that
+		// post password alone keep working.
 		rule.Field(&f.Password, rule.Required, rule.Min(6)),
+		rule.Field(&f.CompanyName, rule.Max(255)),
 		rule.Field(&f.Role, rule.Max(20)),
 	)
+}
+
+var usernameClean = regexp.MustCompile(`[^a-z0-9_]+`)
+
+// normalizeUsername mirrors PHP: blank username is auto-derived from the
+// email local part; the stored form is lowercase [a-z0-9_].
+func normalizeUsername(raw, email string) string {
+	u := strings.ToLower(strings.TrimSpace(raw))
+	if u == "" {
+		u = strings.ToLower(strings.SplitN(email, "@", 2)[0])
+	}
+	u = strings.Trim(usernameClean.ReplaceAllString(u, "_"), "_")
+	if len(u) > 50 {
+		u = u[:50]
+	}
+	return u
+}
+
+// uniqueUsername appends a numeric suffix until the username is free
+// (users.username is unique). excludeID skips the row being edited.
+func uniqueUsername(r *web.Request, base string, excludeID int64) (string, error) {
+	if base == "" {
+		base = "user"
+	}
+	candidate := base
+	for i := 2; ; i++ {
+		q := model.Query[models.User]().WhereEq("username", candidate)
+		if excludeID > 0 {
+			q = q.Where("id", "!=", excludeID)
+		}
+		exists, err := q.Exists(r)
+		if err != nil {
+			return "", err
+		}
+		if !exists {
+			return candidate, nil
+		}
+		candidate = fmt.Sprintf("%s_%d", base, i)
+	}
 }
 
 // Store creates a direct child: SP may create ssp or customer, SSP customer
@@ -73,19 +122,39 @@ func Store(r *web.Request) *web.Response {
 		role = models.RoleCustomer
 	}
 	allowed := map[models.Role]map[models.Role]bool{
-		models.RoleAdmin: {models.RoleSP: true, models.RoleSSP: true, models.RoleCustomer: true},
-		models.RoleSP:    {models.RoleSSP: true, models.RoleCustomer: true},
-		models.RoleSSP:   {models.RoleCustomer: true},
+		models.RoleSuperAdmin: {models.RoleSP: true, models.RoleSSP: true, models.RoleCustomer: true},
+		models.RoleAdmin:      {models.RoleSP: true, models.RoleSSP: true, models.RoleCustomer: true},
+		models.RoleSP:         {models.RoleSSP: true, models.RoleCustomer: true},
+		models.RoleSSP:        {models.RoleCustomer: true},
 	}
 	if !allowed[actor.Role][role] {
-		return web.Back().WithError("role", "এই role-এর user আপনি তৈরি করতে পারবেন না।")
+		return web.Back().WithError("role", "You cannot create a user with this role.")
+	}
+	if form.PasswordConfirmation != nil && *form.PasswordConfirmation != form.Password {
+		return web.Back().WithError("password_confirmation", "Confirm Password does not match.")
 	}
 	exists, err := model.Query[models.User]().WhereEq("email", form.Email).Exists(r)
 	if err != nil {
 		return web.Fail(err)
 	}
 	if exists {
-		return web.Back().WithError("email", "এই email দিয়ে আগেই account আছে।")
+		return web.Back().WithError("email", "An account with this email already exists.")
+	}
+	// Explicit username must be free; auto-derived one gets a suffix.
+	username := normalizeUsername(form.Username, form.Email)
+	if strings.TrimSpace(form.Username) != "" {
+		taken, err := model.Query[models.User]().WhereEq("username", username).Exists(r)
+		if err != nil {
+			return web.Fail(err)
+		}
+		if taken {
+			return web.Back().WithError("username", "This username is already in use.")
+		}
+	} else {
+		username, err = uniqueUsername(r, username, 0)
+		if err != nil {
+			return web.Fail(err)
+		}
 	}
 	hashed, err := hash.Make(r, form.Password)
 	if err != nil {
@@ -102,15 +171,20 @@ func Store(r *web.Request) *web.Response {
 	if form.Phone != "" {
 		phone = &form.Phone
 	}
+	var company *string
+	if role == models.RoleSSP && strings.TrimSpace(form.CompanyName) != "" {
+		company = &form.CompanyName
+	}
 	child := models.User{
-		Name: form.Name, Email: form.Email, Phone: phone, Role: role,
-		Password: hashed, ParentID: &actor.ID, Status: "active", AllowAPI: true,
+		Name: form.Name, Username: &username, Email: form.Email, Phone: phone, Role: role,
+		CompanyName: company,
+		Password:    hashed, ParentID: &actor.ID, Status: "active", AllowAPI: true,
 		MaskingRatePaisa: masking, NonMaskingRatePaisa: nonMasking,
 	}
 	if err := model.Create(r, &child); err != nil {
 		return web.Fail(err)
 	}
-	inertia.Flash(r, "toast", "User তৈরি হয়েছে: "+child.Email)
+	inertia.Flash(r, "toast", "User created: "+child.Email)
 	return web.Back()
 }
 
@@ -140,7 +214,7 @@ func UpdateRate(r *web.Request) *web.Response {
 	if err := model.Save(r, &child); err != nil {
 		return web.Fail(err)
 	}
-	inertia.Flash(r, "toast", "Rate আপডেট হয়েছে।")
+	inertia.Flash(r, "toast", "Rate has been updated.")
 	return web.Back()
 }
 
@@ -208,12 +282,12 @@ func Recharge(r *web.Request) *web.Response {
 		return model.CreateMany(ctx, rows)
 	})
 	if errors.Is(err, ErrInsufficient) {
-		return web.Back().WithError("amount_paisa", "Balance যথেষ্ট নয়।")
+		return web.Back().WithError("amount_paisa", "Insufficient balance.")
 	}
 	if err != nil {
 		return web.Fail(err)
 	}
-	inertia.Flash(r, "toast", "Balance transfer হয়েছে।")
+	inertia.Flash(r, "toast", "Balance transferred.")
 	return web.Back()
 }
 

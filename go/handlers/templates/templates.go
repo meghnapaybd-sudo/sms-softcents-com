@@ -79,7 +79,7 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	inertia.Flash(r, "toast", "Template তৈরি হয়েছে।")
+	inertia.Flash(r, "toast", "Template has been created.")
 	return web.Back()
 }
 
@@ -101,7 +101,7 @@ func Update(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	inertia.Flash(r, "toast", "Template আপডেট হয়েছে।")
+	inertia.Flash(r, "toast", "Template has been updated.")
 	return web.Back()
 }
 
@@ -114,17 +114,34 @@ func Destroy(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	inertia.Flash(r, "toast", "Template মুছে ফেলা হয়েছে।")
+	inertia.Flash(r, "toast", "Template has been deleted.")
 	return web.Back()
 }
 
-// DestroyAll deletes every template of the signed-in user (PHP "delete all").
+type idsForm struct {
+	IDs []int64 `json:"ids"`
+	All bool    `json:"all"`
+}
+
+func (f *idsForm) Rules() validation.Rules { return validation.For(f) }
+
+// DestroyAll deletes the selected own templates (PHP checkbox
+// multi-delete with ids[]); {"all":true} — or a bare POST from the old
+// delete-all button — deletes every own template.
 func DestroyAll(r *web.Request) *web.Response {
 	user := models.CurrentUser(r)
-	if _, err := model.Query[models.Template]().WhereEq("user_id", user.ID).Delete(r); err != nil {
+	form, err := r.Validate[idsForm]()
+	if err != nil {
 		return web.Fail(err)
 	}
-	inertia.Flash(r, "toast", "সব Template মুছে ফেলা হয়েছে।")
+	q := model.Query[models.Template]().WhereEq("user_id", user.ID)
+	if len(form.IDs) > 0 && !form.All {
+		q = q.WhereIn("id", form.IDs)
+	}
+	if _, err := q.Delete(r); err != nil {
+		return web.Fail(err)
+	}
+	inertia.Flash(r, "toast", "Selected templates have been deleted.")
 	return web.Back()
 }
 
@@ -138,7 +155,7 @@ func ToggleStatus(r *web.Request) *web.Response {
 	if err := model.Save(r, &template); err != nil {
 		return web.Fail(err)
 	}
-	inertia.Flash(r, "toast", "Template status বদলানো হয়েছে।")
+	inertia.Flash(r, "toast", "Template status has been changed.")
 	return web.Back()
 }
 

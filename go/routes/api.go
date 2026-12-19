@@ -61,6 +61,22 @@ func API(route *routing.Router, cfg *config.Config) {
 	// Incoming SMS webhook -> inbox.
 	route.Get("/incoming", api.Incoming)
 	route.Post("/incoming", api.Incoming)
+	route.Get("/v1/smsapimany", api.BulkSmsBdSend)
+	route.Post("/v1/smsapimany", api.BulkSmsBdSend)
+	route.Post("/v1/getBalanceApi", api.BulkSmsBdBalance)
+	route.Get("/v1/getDeliveryReportApi", api.BulkSmsBdDLR)
+	route.Post("/v1/getDeliveryReportApi", api.BulkSmsBdDLR)
+	route.Get("/v1/send-sms", api.SendMessage)
+	route.Post("/v1/send-sms", api.SendMessage)
+	route.Get("/v1/check-balance", api.CheckBalance)
+	route.Post("/v1/check-balance", api.CheckBalance)
+	route.Get("/v1/incoming-sms", api.Incoming)
+	route.Post("/v1/incoming-sms", api.Incoming)
+	route.Get("/v1/inbox/webhook", api.Incoming)
+	route.Post("/v1/inbox/webhook", api.Incoming)
+	route.Get("/v1/gateways/balances", api.GatewayBalances)
+	route.Get("/v1/gateways/{id}/balance", api.GatewayBalance)
+	route.Get("/v2/SenderId", api.SmsPanelSenderIDs)
 }
 
 func version(*web.Request) *web.Response {

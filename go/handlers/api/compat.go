@@ -1,9 +1,13 @@
 package api
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -21,11 +25,23 @@ import (
 // client_id/client_secret pair is not stored in Go yet). Sends use the mock
 // gateway in tests; no real SMS leaves this code path without a real gateway.
 
+// compatParam mirrors PHP $request->name, which reads query, form and
+// JSON body alike. JSON support matters: Node/axios customers POST JSON
+// to /api/v1/send-sms and got 401 when only query+form were read.
 func compatParam(r *web.Request, names ...string) string {
 	q := r.URL.Query()
 	for _, n := range names {
 		if v := q.Get(n); v != "" {
 			return v
+		}
+	}
+	if body := jsonBody(r); body != nil {
+		for _, n := range names {
+			if v, ok := body[n]; ok {
+				if s := jsonScalar(v); s != "" {
+					return s
+				}
+			}
 		}
 	}
 	// POST form fallback
@@ -38,15 +54,86 @@ func compatParam(r *web.Request, names ...string) string {
 	return ""
 }
 
-func compatAuth(r *web.Request) (*models.User, error) {
-	plain := compatParam(r, "api_key", "apikey", "ApiKey", "apiKey", "key", "client_secret", "clientSecret", "secret")
-	if plain == "" {
-		return nil, errors.New("missing api key")
+// jsonBody parses a JSON object body and restores r.Body so later
+// compatParam/ParseForm calls still see the original bytes.
+func jsonBody(r *web.Request) map[string]any {
+	if r.Body == nil {
+		return nil
 	}
+	raw, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	if err != nil || len(raw) == 0 {
+		return nil
+	}
+	r.Body = io.NopCloser(bytes.NewReader(raw))
+	if !strings.Contains(r.Header.Get("Content-Type"), "json") &&
+		!bytes.HasPrefix(bytes.TrimSpace(raw), []byte("{")) {
+		return nil
+	}
+	var out map[string]any
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil
+	}
+	return out
+}
+
+func jsonScalar(v any) string {
+	switch t := v.(type) {
+	case string:
+		return t
+	case float64:
+		return strconv.FormatFloat(t, 'f', -1, 64)
+	case bool:
+		return strconv.FormatBool(t)
+	}
+	return ""
+}
+
+// apiKeyLookup resolves a plain API key. Migrated Sanctum tokens keep
+// their "id|token" shape and the stored hash covers only the part after
+// the pipe (Laravel Sanctum), so both forms are tried.
+func apiKeyLookup(r *web.Request, plain string) (models.APIKey, error) {
 	key, err := model.Query[models.APIKey]().
 		WhereEq("key_hash", models.HashAPIKey(plain)).
 		WhereNull("revoked_at").First(r)
 	if err != nil {
+		if _, after, ok := strings.Cut(plain, "|"); ok && after != "" {
+			return model.Query[models.APIKey]().
+				WhereEq("key_hash", models.HashAPIKey(after)).
+				WhereNull("revoked_at").First(r)
+		}
+	}
+	return key, err
+}
+
+func compatAuth(r *web.Request) (*models.User, error) {
+	plain := compatParam(r, "clientSecret", "client_secret", "apiKey", "ApiKey", "api_key", "apikey", "key", "secret")
+	clientID := compatParam(r, "clientId", "ClientId", "client_id", "account_id")
+	// PHP: secret may arrive as "clientId:clientSecret" combined.
+	if plain != "" && clientID == "" {
+		if id, sec, ok := strings.Cut(plain, ":"); ok && id != "" && sec != "" {
+			clientID, plain = id, sec
+		}
+	}
+	if plain == "" {
+		return nil, errors.New("missing api key")
+	}
+	key, err := apiKeyLookup(r, plain)
+	if err != nil {
+		// Legacy client_id/client_secret pair (developer-options page).
+		if clientID != "" {
+			u, uerr := model.Query[models.User]().WhereEq("client_id", clientID).First(r)
+			if uerr == nil && u.ClientSecretHash != nil &&
+				*u.ClientSecretHash == models.HashAPIKey(plain) && u.AllowAPI {
+				return &u, nil
+			}
+		}
+		// PHP BalanceCheckController fallback: the secret alone identifies
+		// the account when the supplied client_id does not match.
+		u, uerr := model.Query[models.User]().
+			WhereEq("client_secret_hash", models.HashAPIKey(plain)).First(r)
+		if uerr == nil && u.AllowAPI {
+			return &u, nil
+		}
 		return nil, err
 	}
 	user, err := model.Find[models.User](r, key.UserID)
@@ -56,6 +143,23 @@ func compatAuth(r *web.Request) (*models.User, error) {
 	return &user, nil
 }
 
+func clientIPOf(r *web.Request) string {
+	// nginx sets X-Real-IP to the actual peer; X-Forwarded-For can carry
+	// a spoofed/loopback first hop, so prefer X-Real-IP, then the last
+	// XFF entry (the hop nginx itself appended).
+	if realIP := strings.TrimSpace(r.Header.Get("X-Real-IP")); realIP != "" {
+		return realIP
+	}
+	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+		parts := strings.Split(xff, ",")
+		return strings.TrimSpace(parts[len(parts)-1])
+	}
+	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+		return host
+	}
+	return r.RemoteAddr
+}
+
 // ipAllowed: empty active whitelist = unrestricted (PHP IpWhitelistService).
 func ipAllowed(r *web.Request, userID int64) bool {
 	rows, err := model.Query[models.SenderIP]().
@@ -63,17 +167,7 @@ func ipAllowed(r *web.Request, userID int64) bool {
 	if err != nil || len(rows) == 0 {
 		return true
 	}
-	clientIP := r.Header.Get("X-Forwarded-For")
-	if clientIP != "" {
-		clientIP = strings.TrimSpace(strings.Split(clientIP, ",")[0])
-	} else {
-		host, _, err := net.SplitHostPort(r.RemoteAddr)
-		if err == nil {
-			clientIP = host
-		} else {
-			clientIP = r.RemoteAddr
-		}
-	}
+	clientIP := clientIPOf(r)
 	parsed := net.ParseIP(clientIP)
 	for _, row := range rows {
 		if row.IPAddress == "*" || row.IPAddress == clientIP {
@@ -87,11 +181,14 @@ func ipAllowed(r *web.Request, userID int64) bool {
 }
 
 func compatSend(r *web.Request, user *models.User, numbers, message, senderLabel string) (actions.SendResult, error) {
-	label, masking, senderRowID, err := resolveSender(r, user, senderLabel, senderLabel != "")
+	label, masking, senderRowID, sender, err := resolveSender(r, user, senderLabel, senderLabel != "")
 	if err != nil {
-		// Compat layer falls back to non-masking when sender is unknown in Go
-		// (PHP falls back to first senderid; documented difference).
-		label, masking, senderRowID = "Non-Masking", false, nil
+		// PHP falls back to the user's first approved senderid when the
+		// supplied sender is unknown; only a senderless account errors.
+		label, masking, senderRowID, sender, err = resolveSender(r, user, "", false)
+		if err != nil {
+			return actions.SendResult{}, err
+		}
 	}
 	svc := services.From(r)
 	rates := svc.Rates
@@ -101,9 +198,12 @@ func compatSend(r *web.Request, user *models.User, numbers, message, senderLabel
 	if user.NonMaskingRatePaisa > 0 {
 		rates.NonMaskingPaisa = user.NonMaskingRatePaisa
 	}
+	sel := svc.ResolveForSenderPtr(r, sender)
 	return actions.SendSMS(r, svc.Gateway, rates, actions.SendInput{
 		UserID: user.ID, SenderID: senderRowID, SenderLabel: label,
 		Masking: masking, Recipients: []string{numbers}, Body: message, Source: "api",
+		Gateway: sel.Gateway, GatewayID: sel.GatewayID,
+		GatewayName: sel.DisplayName(), GatewayDriver: sel.Driver,
 	})
 }
 

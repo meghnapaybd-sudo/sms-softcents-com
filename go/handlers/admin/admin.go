@@ -4,6 +4,7 @@ import (
 	"go.laravel.com/auth"
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
+	"go.laravel.com/validation"
 	"go.laravel.com/web"
 
 	"app/models"
@@ -77,6 +78,55 @@ func decideSender(r *web.Request, status string) *web.Response {
 		return web.Fail(err)
 	}
 
-	inertia.Flash(r, "toast", "Sender ID "+status+" করা হয়েছে।")
+	if status == "approved" {
+		_ = models.NotifySenderIDApproved(r, sender.UserID, sender.Name)
+	}
+	inertia.Flash(r, "toast", "Sender ID has been "+status+".")
+	return web.Back()
+}
+
+type senderIDsForm struct {
+	IDs []int64 `json:"ids"`
+}
+
+func (f *senderIDsForm) Rules() validation.Rules { return validation.For(f) }
+
+// SenderDeleteAll removes the selected sender IDs (PHP admin
+// senderids delete-all with ids). An empty selection deletes nothing.
+func SenderDeleteAll(r *web.Request) *web.Response {
+	if err := auth.Authorize(r, models.AdminOnly()); err != nil {
+		return web.Fail(err)
+	}
+	form, err := r.Validate[senderIDsForm]()
+	if err != nil {
+		return web.Fail(err)
+	}
+	if len(form.IDs) == 0 {
+		return web.Back().WithError("ids", "No Sender ID selected.")
+	}
+	n, err := model.Query[models.SenderID]().WhereIn("id", form.IDs).Delete(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	inertia.Flash(r, "toast", "Selected Sender IDs have been deleted.")
+	if r.ExpectsJSON() {
+		return web.JSON(map[string]any{"success": true, "deleted": n})
+	}
+	return web.Back()
+}
+
+// SenderDestroy deletes one sender ID (admin).
+func SenderDestroy(r *web.Request) *web.Response {
+	if err := auth.Authorize(r, models.AdminOnly()); err != nil {
+		return web.Fail(err)
+	}
+	row, err := model.Query[models.SenderID]().WhereEq("id", r.PathValue("sender")).First(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if err := model.Delete(r, &row); err != nil {
+		return web.Fail(err)
+	}
+	inertia.Flash(r, "toast", "Sender ID has been deleted.")
 	return web.Back()
 }

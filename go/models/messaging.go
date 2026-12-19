@@ -11,10 +11,16 @@ import (
 type SenderID struct {
 	model.Model
 
-	ID        int64     `json:"id"`
-	UserID    int64     `json:"user_id"`
-	Name      string    `json:"name"`
-	Masking   bool      `json:"masking" db:",default"`
+	ID     int64 `json:"id"`
+	UserID int64 `json:"user_id"`
+	// GatewayID routes this sender through a specific sms_gateways row
+	// (PHP senderids.gateway_id); nil = default gateway selection.
+	GatewayID *int64 `json:"gateway_id"`
+	Name      string `json:"name"`
+	Masking   bool   `json:"masking" db:",default"`
+	// IsDefault marks the sender a user sends from when none is chosen
+	// (PHP senderids.is_default); at most one per user (handler-enforced).
+	IsDefault bool      `json:"is_default" db:",default"`
 	Status    string    `json:"status" db:",default"` // pending, approved, rejected
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
@@ -28,8 +34,11 @@ func (SenderID) TableName() string { return "sender_ids" }
 type Campaign struct {
 	model.Model
 
-	ID             int64      `json:"id"`
-	UserID         int64      `json:"user_id"`
+	ID     int64 `json:"id"`
+	UserID int64 `json:"user_id"`
+	// Name is the campaign name typed on Create Campaign (PHP
+	// campaigns name); nil for quick/group/bulk sends.
+	Name           *string    `json:"name"`
 	SenderID       *int64     `json:"sender_id"`
 	SenderLabel    string     `json:"sender_label"`
 	Masking        bool       `json:"masking" db:",default"`
@@ -52,21 +61,38 @@ type Campaign struct {
 type Message struct {
 	model.Model
 
-	ID         int64      `json:"id"`
-	CampaignID int64      `json:"campaign_id"`
-	UserID     int64      `json:"user_id"`
-	Recipient  string     `json:"recipient"` // normalized 8801…
-	Body       string     `json:"body"`
-	Encoding   string     `json:"encoding"`
-	Segments   int64      `json:"segments"`
-	CostPaisa  int64      `json:"cost_paisa"`
-	Status     string     `json:"status" db:",default"` // queued, sent, delivered, failed, undelivered
-	ProviderID *string    `json:"provider_id"`
-	DLRStatus  *string    `json:"dlr_status"`
-	DLRAt      *time.Time `json:"dlr_at"`
-	Error      *string    `json:"error"`
-	CreatedAt  time.Time  `json:"created_at"`
-	UpdatedAt  time.Time  `json:"updated_at"`
+	ID         int64   `json:"id"`
+	CampaignID int64   `json:"campaign_id"`
+	UserID     int64   `json:"user_id"`
+	Recipient  string  `json:"recipient"` // normalized 8801…
+	Body       string  `json:"body"`
+	Encoding   string  `json:"encoding"`
+	Segments   int64   `json:"segments"`
+	CostPaisa  int64   `json:"cost_paisa"`
+	Status     string  `json:"status" db:",default"` // queued, sent, delivered, failed, undelivered
+	ProviderID *string `json:"provider_id"`
+	// Gateway routing actually used for this message (PHP sms.gateway_*
+	// fields): the sms_gateways row, its display name and driver, and
+	// the provider transaction id (gateway_txnid mirrors provider_id;
+	// mno_txnid is filled by DLR when the operator reports one).
+	GatewayID     *int64     `json:"gateway_id"`
+	GatewayName   *string    `json:"gateway_name"`
+	GatewayDriver *string    `json:"gateway_driver"`
+	GatewayTxnID  *string    `json:"gateway_txnid" db:"gateway_txnid"`
+	MnoTxnID      *string    `json:"mno_txnid" db:"mno_txnid"`
+	DLRStatus     *string    `json:"dlr_status"`
+	ScheduledAt   *time.Time `json:"scheduled_at"`
+	DLRAt         *time.Time `json:"dlr_at"`
+	Error         *string    `json:"error"`
+	// Legacy import columns (PHP sms.source/operator/senderid_id/
+	// group_id/ip_address), also filled for new sends where known.
+	Source         *string `json:"source"`
+	Operator       *string `json:"operator"`
+	LegacySenderID *int64  `json:"legacy_sender_id"`
+	LegacyGroupID  *int64  `json:"legacy_group_id"`
+	IPAddress      *string `json:"ip_address"`
+	CreatedAt     time.Time  `json:"created_at"`
+	UpdatedAt     time.Time  `json:"updated_at"`
 
 	Campaign *Campaign `json:"campaign,omitzero" model:"belongs_to"`
 	User     *User     `json:"user,omitzero" model:"belongs_to"`
@@ -97,7 +123,7 @@ type SenderIP struct {
 	IPAddress string    `json:"ip_address"`
 	Browser   *string   `json:"browser"`
 	Status    bool      `json:"status" db:",default"` // true = whitelisted
-	Note      string    `json:"note"`
+	Note      *string   `json:"note"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 

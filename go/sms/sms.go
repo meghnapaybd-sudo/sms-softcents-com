@@ -224,17 +224,24 @@ type Result struct {
 	Status     string
 }
 
-// Gateway is the boundary to an SMS provider. The only implementation wired
-// up today is MockGateway; a real provider is added behind this interface
-// only after live-schema parity and explicit approval.
+// Gateway is the boundary to an SMS provider. MockGateway is the default;
+// real provider drivers (drivers.go) sit behind this interface and only
+// send when explicitly selected, configured, and live-enabled.
 type Gateway interface {
 	Send(ctx context.Context, msg Outbound) (Result, error)
 }
 
 // MockGateway accepts every message locally. It never makes a network call,
 // so no real SMS can leave through it and no provider balance is touched.
+// The poll fields seed the fake poll behaviour (poll.go) for tests; the
+// zero value polls empty/successful.
 type MockGateway struct {
 	sequence atomic.Int64
+
+	Incoming []IncomingMessage
+	Balance  *BalanceResult
+	DLRs     []DLR
+	PollErr  error
 }
 
 func (g *MockGateway) Send(_ context.Context, msg Outbound) (Result, error) {
@@ -243,10 +250,11 @@ func (g *MockGateway) Send(_ context.Context, msg Outbound) (Result, error) {
 	return Result{ProviderID: id, Status: "sent"}, nil
 }
 
-// DisabledGateway fails closed: it is used when SMS_GATEWAY names something
-// other than the mock, so an unimplemented provider can never silently send.
+// DisabledGateway fails closed: it is used when SMS_GATEWAY names a real
+// provider that is not live-enabled or not fully configured, so a
+// half-configured provider can never silently send.
 type DisabledGateway struct{ Name string }
 
 func (g DisabledGateway) Send(_ context.Context, _ Outbound) (Result, error) {
-	return Result{}, fmt.Errorf("sms: gateway %q is not implemented; sending is disabled", g.Name)
+	return Result{}, fmt.Errorf("sms: gateway %q is not live-enabled/configured; sending is disabled", g.Name)
 }

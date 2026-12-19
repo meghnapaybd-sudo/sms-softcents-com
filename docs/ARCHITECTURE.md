@@ -1,51 +1,82 @@
 # ARCHITECTURE
 
-> Go core scaffold based on public inventory (2026-12-18). Live PHP inventoried
-> read-only 2026-12-18 evening — see "Live PHP (verified)" below; parity gaps listed.
+Updated: 2026-12-19. The Go app is LIVE; the old PHP system is kept for
+rollback and as the exact-behaviour reference (`php/` in this repo).
 
-## Live PHP (verified 2026-12-18, read-only SSH)
-- Server webs11: Debian 13, aaPanel, nginx 1.28.3, PHP 8.2.36, PostgreSQL 18.7,
-  Redis, RabbitMQ queue (supervisor `sms_sc_queue`, SendSmsJob), file cache/session.
-  Go/Node NOT installed yet. Alias domain sms.oztor.com → same app.
-- Laravel 10.50.2 at /www/wwwroot/sms.softcents.com: 28 models, 104 controllers
-  (Admin 36 / User 25 / SP 11 / SSP 10 / Auth 6 / Api 4), 267 views, 41 migrations,
-  41 live tables, ~358 routes. spatie permission roles (4 roles, 83 permissions):
-  admin + SP + SSP reseller tiers + user.
-- Tables: users, sms, campaigns, campaign_sms, contacts, groups, senderids,
-  sender_ips, smsgateways, gateways, gateway_types, plans, plan_subscribes,
-  recharges, transactions, piprapay_transactions, templates, inbox_messages,
-  support_tickets(+replies), blogs, comments, faqs, services, testimonials,
-  newsletters, currencies, options, notifications + framework/permission tables.
-- Gateway drivers: Anbernet, WhiteInfoBD, Sys, Panel (+ tzsk: Twilio/Kavenegar/
-  Melipayamak/Clockwork/SmsGatewayMe). Payments: PipraPay, SSLCommerz + 14 intl.
-- Extra surfaces: BulkSmsBd + SmsPanel compatibility APIs, WHMCS provisioning API,
-  incoming-SMS webhook, SSO, impersonation, reseller profit, queue monitor,
-  report analytics, IP whitelist, CB ticket sync, cron schedule/status routes.
+## Live system (verified 2026-12-19)
 
-## Public site (verified 2026-12-18, all 200, nginx)
-`/`, `/login` (email/username+password), `/register` (2-step), `/about-us`,
-`/contact-us`, `/blogs`, `/privacy`, `/refund`, `/term/services`, `/services/1-3`,
-`?lang=bn|en`. Packages: Starter 500৳ (non-masking 0.40 / masking 0.80 per SMS),
-Basic 1,250৳ (0.39/0.75), Standard 2,500৳ (0.37/0.70), Business 5,000৳ (0.35/0.65).
-Features advertised: sender ID, inbox, HTTP API, OTP, delivery report,
-file/dynamic/group SMS, bKash auto payment, MNP charge, gateway routing.
+- Server: Debian 13, aaPanel, nginx 1.28.3, PostgreSQL 18.7, Redis.
+  Go 1.27.5 (`/usr/local/go`), Node v26.15.1 + npm 11.21.3
+  (`/www/server/nodejs/v26.15.1`), Laravel CLI 0.5.5.
+- Go app: `/www/go/sms.softcents.com`, compiled binary `./app`, systemd
+  unit `sms-go` (User=www, Restart=on-failure) on `127.0.0.1:18080` only.
+  nginx proxies `sms.softcents.com` and alias `sms.oztor.com` to it.
+- Queue/scheduler: systemd units `sms-go-queue` (database queue,
+  SendSmsJob) and `sms-go-schedule` (redispatch queued, low-balance,
+  plan expiry, gateway balance/DLR polling, inbox sync).
+- Production DB: PostgreSQL `sms_go_prod` (own user; password only in
+  server `.env`, chmod 600). Test DB `sms_go_test`, rehearsal DBs and a
+  Shannon staging copy (`/www/go/sms-staging-scan`, stopped) also exist.
+- Old PHP: `/www/wwwroot/sms.softcents.com` (Laravel 10.50.2 / PHP 8.2)
+  with its PostgreSQL DB and RabbitMQ — intact, not serving traffic,
+  rollback only. Do not delete without Sophia's approval.
+- Shannon (AI pentester): `/www/shannon`, runs as user `shannon` with
+  Docker; config in `/home/shannon/.config/shannon/` (600). Staging/test
+  targets only, never production.
 
-## Go modules (target)
-auth (session, role admin/customer), dashboard, SMS send (single/bulk/campaign),
-contacts & groups, sender IDs, reports/DLR, HTTP API (API-key auth), packages &
-balance ledger, payments (bKash — stub until approved), admin overview.
-SMS core: GSM-7/UCS-2 (Bangla) segment counting, BD number validation (8801…),
-per-segment cost, balance check + ledger deduction, gateway interface (mock default).
+## Go app structure (`go/`)
 
-## DB tables (Go scaffold, indexes + pagination on lists)
-users (role, balance), sender_ids, contacts, contact_groups (+pivot), campaigns,
-messages (DLR status, cost, segments), packages, transactions (ledger), api_keys.
-Relationships: user 1-n sender_ids/contacts/campaigns/messages/transactions/api_keys;
-campaign 1-n messages; contact n-n contact_groups.
+Laravel Go (beta) + Inertia/React/TypeScript/Tailwind. Key areas:
+`handlers/` (web, admin, reseller, api incl. compat), `models/`,
+`services/` (SMS gateway drivers, payments, mail), `sms/` (segment
+counting GSM-7 160/153 + UCS-2/Bangla 70/67, BD number normalization,
+cost/ledger), `routes/`, `database/` (migrations/seeders),
+`resources/js` (React pages, one per old-panel page), `tests/`.
+Drivers compiled in: `postgres` + `sqlite` (local dev/tests); MariaDB
+removed. Money is integer paisa in the ledger.
 
-## SMS / DLR flow
-Send request → validate numbers → count segments → cost = segments × rate →
-balance check → ledger deduction → gateway.Send (mock in dev/test) → messages row
-(status queued/sent) → provider DLR webhook `POST /api/dlr` (shared-secret header,
-updates status only) → reports read messages with pagination + indexes.
-Real gateway provider: TBD from live PHP inventory; implementing it needs approval.
+## Roles and panels
+
+Admin, reseller (SP), sub-reseller (SSP), customer — old-panel menus,
+pages and labels exactly; DB-backed roles/permissions (spatie-style,
+83-permission catalogue) plus per-user overrides; impersonation
+(Login As) with return banner; white-label/reseller profit; each role
+sees only its own features.
+
+## SMS flow
+
+Send (web quick/group/bulk/campaign, native API, BulkSmsBd/SmsPanel
+compat APIs — GET/form/JSON) → validate numbers → segment count → cost
+= segments × tariff rate (masking/non-masking) → atomic balance debit +
+ledger → queue job → gateway driver (WhiteInfoBD default; per-sender
+gateway row selects Anbernet/Sys/Panel/Twilio etc.; credentials only as
+server env references) → message row → DLR webhook/polling updates
+status → reports. No sender selected = user's approved default sender.
+Sender IP whitelist enforced on compat APIs. Incoming SMS webhook with
+dedupe feeds the inbox.
+
+## Payments flow
+
+Plans/subscriptions, recharges, manual bKash (proof upload + admin
+approval, credit exactly once), online SoftCents E-Pay (PipraPay hosted
+checkout; webhook + browser return both verify with the provider and
+match the stored payable amount before crediting, exactly once across
+races; payload status/amount never trusted). SSLCommerz present but off.
+WHMCS provisioning API, CB SSO (HMAC, 90-second window, fail-closed)
+and CB ticket webhook included.
+
+## Data
+
+Migrated A-to-Z from the PHP DB and reconciled exact (users, balances,
+SMS history, transactions, sender IDs, contacts/groups, templates,
+plans, settings/content, uploaded files). Legacy history lives under
+`legacy_import` campaigns and is included in quick reports like PHP did.
+Duplicate contacts/sender IDs from the live DB were deduped (earliest
+kept); 7 duplicate legacy `client_id`s were suffixed.
+
+## Public site
+
+Old homepage sections with live manage-pages/CMS content (banner,
+features, services, FAQs, pricing packages, testimonials), pricing,
+blogs, about/contact/privacy/refund/terms, register (2-step, terms
+required), login (email or username), API documentation page.

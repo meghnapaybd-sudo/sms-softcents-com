@@ -32,7 +32,14 @@ func Index(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	return inertia.Render("ApiKeys", inertia.Props{"keys": keys})
+	clientID := ""
+	if user.ClientID != nil {
+		clientID = *user.ClientID
+	}
+	return inertia.Render("ApiKeys", inertia.Props{
+		"keys": keys, "client_id": clientID,
+		"allow_api": user.AllowAPI, "has_secret": user.ClientSecretHash != nil,
+	})
 }
 
 // Store creates a key and flashes the plain value once; only its hash is kept.
@@ -53,7 +60,7 @@ func Store(r *web.Request) *web.Response {
 	}
 
 	inertia.Flash(r, "api_key", plain)
-	inertia.Flash(r, "toast", "API key তৈরি হয়েছে — এখনই কপি করে রাখুন, আর দেখানো হবে না।")
+	inertia.Flash(r, "toast", "API key created — copy it now, it will not be shown again.")
 	return web.Back()
 }
 
@@ -75,6 +82,6 @@ func Destroy(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	inertia.Flash(r, "toast", "API key revoke করা হয়েছে।")
+	inertia.Flash(r, "toast", "API key has been revoked.")
 	return web.Back()
 }

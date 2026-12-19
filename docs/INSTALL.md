@@ -118,3 +118,17 @@ systemctl is-active sms-go
 curl -s http://127.0.0.1:18080/up
 go test ./...   # local; 22 tests pass
 ```
+
+## Production (live since 2026-12-19)
+
+The steps above built the test deploy; production is the same app dir
+`/www/go/sms.softcents.com` now serving sms.softcents.com +
+sms.oztor.com via nginx proxy to 127.0.0.1:18080, DB `sms_go_prod`,
+live SMS gateway + PipraPay credentials wired server-side in `.env`
+(600) only. Cutover record, backups and rollback: DEPLOY.md + HANDOFF.md.
+For a fresh install elsewhere: clone `go/`, copy `.env.example` to `.env`
+(fill values locally, never commit), create a PostgreSQL DB, run
+`npm install && npm run build`, `go build -o app .`,
+`./app migrate --force --seed --no-interaction`, run `./app` behind nginx
+with the queue/scheduler units from DEPLOY.md. Keep `SMS_GATEWAY=mock`
+and mock payments until real provider credentials are approved.

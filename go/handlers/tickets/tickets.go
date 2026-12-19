@@ -58,7 +58,23 @@ func Index(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	return inertia.Render("Tickets", inertia.Props{"tickets": tickets})
+	// PHP stats cards: Open-Pending / Answered / Resolved-Closed.
+	stats := map[string]int64{}
+	for key, statuses := range map[string][]string{
+		"open_pending":    {"open", "customer_reply"},
+		"answered":        {"answered"},
+		"resolved_closed": {"closed"},
+	} {
+		n, err := model.Query[models.SupportTicket]().
+			WhereEq("user_id", user.ID).WhereIn("status", statuses).Count(r)
+		if err != nil {
+			return web.Fail(err)
+		}
+		stats[key] = int64(n)
+	}
+	return inertia.Render("Tickets", inertia.Props{
+		"tickets": tickets, "stats": stats,
+	})
 }
 
 func Store(r *web.Request) *web.Response {
@@ -90,7 +106,7 @@ func Store(r *web.Request) *web.Response {
 	if err := model.Create(r, &ticket); err != nil {
 		return web.Fail(err)
 	}
-	inertia.Flash(r, "toast", "Support ticket তৈরি হয়েছে: "+ticket.TicketNo)
+	inertia.Flash(r, "toast", "Support ticket created: "+ticket.TicketNo)
 	return web.Back()
 }
 
@@ -140,7 +156,10 @@ func Reply(r *web.Request) *web.Response {
 	if err := model.Save(r, &ticket); err != nil {
 		return web.Fail(err)
 	}
-	inertia.Flash(r, "toast", "Reply পাঠানো হয়েছে।")
+	if user.IsAdmin() {
+		_ = models.NotifyTicketReplied(r, ticket.UserID, ticket.ID, ticket.TicketNo)
+	}
+	inertia.Flash(r, "toast", "Reply has been sent.")
 	return web.Back()
 }
 
@@ -167,7 +186,7 @@ func AdminStatus(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	if !validStatuses[form.Status] {
-		return web.Back().WithError("status", "সঠিক status দিন।")
+		return web.Back().WithError("status", "Enter a valid status.")
 	}
 	ticket, err := model.FromRoute[models.SupportTicket](r, "ticket")
 	if err != nil {
@@ -177,7 +196,7 @@ func AdminStatus(r *web.Request) *web.Response {
 	if err := model.Save(r, &ticket); err != nil {
 		return web.Fail(err)
 	}
-	inertia.Flash(r, "toast", "Ticket status আপডেট হয়েছে।")
+	inertia.Flash(r, "toast", "Ticket status has been updated.")
 	return web.Back()
 }
 

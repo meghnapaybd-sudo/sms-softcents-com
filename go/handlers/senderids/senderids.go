@@ -1,6 +1,8 @@
 package senderids
 
 import (
+	"strings"
+
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
 	"go.laravel.com/validation"
@@ -23,16 +25,24 @@ func (f *SenderForm) Rules() validation.Rules {
 
 func Index(r *web.Request) *web.Response {
 	user := models.CurrentUser(r)
-
-	senders, err := model.Query[models.SenderID]().
-		WhereEq("user_id", user.ID).
-		Latest().Latest("id").
-		Paginate(r, r.Page(20))
+	filters, err := r.Query[struct {
+		Search string `json:"search"`
+	}]()
+	if err != nil {
+		return web.Fail(err)
+	}
+	q := model.Query[models.SenderID]().WhereEq("user_id", user.ID)
+	if s := strings.TrimSpace(filters.Search); s != "" {
+		q = q.WhereLike("name", "%"+s+"%", false)
+	}
+	senders, err := q.Latest().Latest("id").Paginate(r, r.Page(20))
 	if err != nil {
 		return web.Fail(err)
 	}
 
-	return inertia.Render("SenderIds", inertia.Props{"senders": senders})
+	return inertia.Render("SenderIds", inertia.Props{
+		"senders": senders, "search": filters.Search,
+	})
 }
 
 // Store records a sender ID request; it stays pending until an admin approves.
@@ -54,7 +64,7 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	inertia.Flash(r, "toast", "Sender ID অনুরোধ পাঠানো হয়েছে — admin অনুমোদনের অপেক্ষায়।")
+	inertia.Flash(r, "toast", "Sender ID request submitted — awaiting admin approval.")
 	return web.Back()
 }
 
@@ -72,6 +82,6 @@ func Destroy(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	inertia.Flash(r, "toast", "Sender ID মুছে ফেলা হয়েছে।")
+	inertia.Flash(r, "toast", "Sender ID has been deleted.")
 	return web.Back()
 }

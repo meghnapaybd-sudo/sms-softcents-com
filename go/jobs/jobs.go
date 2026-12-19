@@ -44,7 +44,12 @@ func (j SendSmsJob) Handle(ctx context.Context) error {
 		return err
 	}
 	svc := services.From(ctx)
-	sent, err := svc.Gateway.Send(ctx, sms.Outbound{
+	// Same per-sender gateway selection as the synchronous path: the
+	// gateway row recorded on the message wins, else the campaign
+	// sender's gateway_id, else the default selection. Mock/live
+	// fail-closed rules are inside the resolver.
+	sel := resolveMessageGateway(ctx, svc, message, campaign)
+	sent, err := sel.Gateway.Send(ctx, sms.Outbound{
 		To: message.Recipient, From: campaign.SenderLabel,
 		Body: message.Body, Masking: campaign.Masking,
 	})
@@ -59,10 +64,37 @@ func (j SendSmsJob) Handle(ctx context.Context) error {
 	}
 	message.Status = sent.Status
 	message.ProviderID = &sent.ProviderID
+	message.GatewayTxnID = &sent.ProviderID
+	if sel.GatewayID != nil {
+		message.GatewayID = sel.GatewayID
+	}
+	// Preserve the gateway recorded at queue time under the mock
+	// selection (DB rows are not consulted there); a DB selection
+	// refreshes name/driver from the row actually used.
+	if name := sel.DisplayName(); name != "" && (message.GatewayName == nil || sel.Source == "db") {
+		message.GatewayName = &name
+	}
+	if sel.Driver != "" && (message.GatewayDriver == nil || sel.Source == "db") {
+		message.GatewayDriver = &sel.Driver
+	}
 	if err := model.Save(ctx, &message); err != nil {
 		return err
 	}
 	return completeCampaignIfDone(ctx, campaign)
+}
+
+func resolveMessageGateway(ctx context.Context, svc *services.Services, message models.Message, campaign models.Campaign) services.GatewaySelection {
+	if message.GatewayID != nil {
+		if row, err := model.Find[models.SmsGateway](ctx, *message.GatewayID); err == nil && row.Status {
+			return svc.ResolveGatewayRow(row)
+		}
+	}
+	if campaign.SenderID != nil {
+		if sender, err := model.Find[models.SenderID](ctx, *campaign.SenderID); err == nil {
+			return svc.ResolveGatewayForSender(ctx, sender)
+		}
+	}
+	return svc.ResolveGateway(ctx)
 }
 
 // completeCampaignIfDone flips a queued campaign to completed once no

@@ -8,7 +8,369 @@
 
 @theme {
     --font-sans:
-        'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
+        'Roboto', 'Inter', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
         'Segoe UI Symbol', 'Noto Color Emoji';
     --font-serif: 'Instrument Serif', ui-serif, Georgia, serif;
+}
+
+/* Mobile responsiveness (360-430px phones): no page-level horizontal
+   scroll, readable tables, no iOS input zoom, comfortable tap targets. */
+html {
+    -webkit-text-size-adjust: 100%;
+}
+body {
+    overflow-x: clip;
+}
+img,
+video {
+    max-width: 100%;
+    height: auto;
+}
+pre {
+    max-width: 100%;
+    overflow-x: auto;
+}
+.overflow-x-auto {
+    -webkit-overflow-scrolling: touch;
+}
+@media (max-width: 767px) {
+    /* 16px inputs stop iOS Safari auto-zooming on focus. */
+    input,
+    select,
+    textarea {
+        font-size: 16px;
+        min-width: 0;
+    }
+    /* Data tables keep readable columns and scroll sideways inside
+       their .overflow-x-auto wrapper instead of squeezing. */
+    .overflow-x-auto > table:not(.min-w-0) {
+        min-width: 540px;
+    }
+    td,
+    th {
+        overflow-wrap: anywhere;
+    }
+    /* Comfortable tap targets on phones (approval pills, icon actions).
+       Root cause of the audit's smallTap list: table action pills are
+       text-xs + py-1 (~20px), filter buttons ~24px, selects ~29px.
+       One global floor fixes every page without touching desktop. */
+    button,
+    summary,
+    select,
+    input:not([type='checkbox']):not([type='radio']):not([type='hidden']):not([type='file']) {
+        min-height: 38px;
+    }
+    /* Toggle switch keeps its shape, just taller. */
+    button[role='switch'] {
+        min-height: 32px;
+    }
+    /* Action links inside tables / nav get a real tap height; plain
+       inline text links in paragraphs are left alone. */
+    main td a,
+    main nav a,
+    header a {
+        display: inline-flex;
+        align-items: center;
+        min-height: 38px;
+    }
+    input[type='checkbox'],
+    input[type='radio'] {
+        width: 24px;
+        height: 24px;
+        flex-shrink: 0;
+        vertical-align: middle;
+    }
+    label:has(> input[type='checkbox']),
+    label:has(> input[type='radio']) {
+        min-height: 38px;
+    }
+    /* Dashboard chart card was 574-746px wide on phones: the 720-wide
+       SVG's min-content pushed through grid/flex ancestors that had
+       min-width:auto. Let every level shrink. */
+    main > *,
+    main .grid > * {
+        min-width: 0;
+        max-width: 100%;
+    }
+    svg {
+        max-width: 100%;
+    }
+    /* Long emails/URLs/IDs wrap instead of pushing the page wide. */
+    main {
+        overflow-wrap: break-word;
+    }
+}
+
+/* Legacy PHP panel theme (Sophia: design like the old panel):
+   primary blue #4876FF, content background #ecf1f9, black sidebar. */
+:root {
+    --clr-primary: #4876FF;
+}
+body {
+    background: #ecf1f9;
+    font-family: 'Roboto', 'Inter', ui-sans-serif, system-ui, sans-serif;
+}
+
+/* Legacy PHP admin panel table/card look (style.css/custom.css):
+   white cards with 3px primary top border on page headers, light
+   blue-grey table head (#f3f7ff), primary #4876FF action links. */
+main table thead th {
+    background: #f3f7ff;
+    font-weight: 600;
+    color: #171717;
+    white-space: nowrap;
+}
+main table tbody tr:hover {
+    background: #f9fbff;
+}
+
+/* ---- True mobile layout (Sophia 2026-12-19: whole system was not
+   mobile responsive). Phones only; desktop is untouched. ---- */
+@media (max-width: 767px) {
+    /* Data tables -> stacked label/value cards. Labels come from the
+       column headers (data-label set in app.tsx). No squeezed
+       letter-by-letter columns, no sideways table scroll. */
+    .overflow-x-auto:has(> table[data-mobile-cards]) {
+        overflow: visible;
+        border: none;
+        background: transparent;
+        box-shadow: none;
+    }
+    table[data-mobile-cards] {
+        display: block;
+        width: 100% !important;
+        min-width: 0 !important;
+    }
+    table[data-mobile-cards] > thead {
+        display: none;
+    }
+    table[data-mobile-cards] > tbody,
+    table[data-mobile-cards] > tfoot {
+        display: block;
+    }
+    table[data-mobile-cards] > tbody > tr,
+    table[data-mobile-cards] > tfoot > tr {
+        display: block;
+        margin-bottom: 12px;
+        padding: 4px 14px;
+        border: 1px solid #dbe3f0;
+        border-top: 3px solid #4876ff;
+        border-radius: 10px;
+        background: #fff;
+        box-shadow: 0 2px 10px rgba(45, 51, 103, 0.06);
+    }
+    table[data-mobile-cards] td {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 4px 14px;
+        padding: 8px 0 !important;
+        border-bottom: 1px dashed #e2e8f0;
+        text-align: right;
+        overflow-wrap: anywhere;
+        min-width: 0;
+    }
+    table[data-mobile-cards] tr > td:last-child {
+        border-bottom: none;
+    }
+    table[data-mobile-cards] td::before {
+        content: attr(data-label);
+        flex: 0 0 34%;
+        margin-right: auto;
+        text-align: left;
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: #64748b;
+        padding-top: 2px;
+    }
+    table[data-mobile-cards] td[data-label='']::before {
+        display: none;
+    }
+    table[data-mobile-cards] td[data-label=''] {
+        justify-content: flex-start;
+    }
+    table[data-mobile-cards] td[data-mobile-empty] {
+        justify-content: center;
+        text-align: center;
+    }
+    table[data-mobile-cards] td[data-mobile-empty]::before {
+        display: none;
+    }
+    table[data-mobile-cards] td > * {
+        min-width: 0;
+        max-width: 100%;
+    }
+    table[data-mobile-cards] td > span.block {
+        flex-basis: 100%;
+        text-align: right;
+    }
+    table[data-mobile-cards] td input:not([type='checkbox']):not([type='radio']),
+    table[data-mobile-cards] td select,
+    table[data-mobile-cards] td textarea {
+        flex: 1 1 55%;
+        width: auto;
+    }
+    /* Action button groups wrap instead of forcing nowrap width. */
+    table[data-mobile-cards] td div {
+        flex-wrap: wrap !important;
+        justify-content: flex-end;
+        white-space: normal !important;
+    }
+    table[data-mobile-cards] td a,
+    table[data-mobile-cards] td button {
+        min-height: 38px;
+    }
+    /* Key/value tables without a header keep two readable columns. */
+    main table:not([data-mobile-cards]) {
+        width: 100% !important;
+        min-width: 0 !important;
+    }
+    main table:not([data-mobile-cards]) td,
+    main table:not([data-mobile-cards]) th {
+        overflow-wrap: anywhere;
+    }
+
+    /* Filter/search bars: search full width, selects/dates side by
+       side, button reachable — not one tall stack. */
+    main form.flex-wrap:not(td form) {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+        align-items: stretch;
+    }
+    main form.flex-wrap:not(td form) > * {
+        min-width: 0;
+        width: 100%;
+    }
+    main form.flex-wrap:not(td form) > input[type='text'],
+    main form.flex-wrap:not(td form) > input[type='search'],
+    main form.flex-wrap:not(td form) > input:not([type]),
+    main form.flex-wrap:not(td form) > textarea {
+        grid-column: 1 / -1;
+    }
+    main form.flex-wrap:not(td form) > label {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+    }
+    main form.flex-wrap:not(td form) > button[type='submit'] {
+        min-height: 44px;
+    }
+
+    /* Top action-link rows become a tidy 2-column button grid. */
+    .mobile-action-grid {
+        display: grid !important;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px !important;
+    }
+    .mobile-action-grid > a,
+    .mobile-action-grid > button {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 44px;
+        padding: 8px 10px;
+        border: 1px solid #c7d6f5;
+        border-radius: 8px;
+        background: #fff;
+        text-align: center;
+        text-decoration: none !important;
+        font-weight: 500;
+    }
+
+    /* Modals fit the phone and scroll inside. */
+    main .fixed.inset-0 {
+        padding: 12px !important;
+    }
+    main .fixed.inset-0 > div {
+        max-height: calc(100dvh - 24px);
+        overflow-y: auto;
+    }
+
+    /* Header: keep everything on one line at 360px. */
+    header {
+        gap: 8px !important;
+        padding-left: 12px !important;
+        padding-right: 12px !important;
+    }
+    main {
+        padding-left: 12px !important;
+        padding-right: 12px !important;
+    }
+    main h1 {
+        font-size: 20px;
+    }
+    /* Long code/URLs wrap instead of widening the page. */
+    main code {
+        overflow-wrap: anywhere;
+        white-space: pre-wrap;
+    }
+}
+@media (max-width: 767px) {
+    /* Labelled filter fields stack label-over-input in their grid
+       cell; search spans the row. No truncated select text. */
+    main form.flex-wrap:not(td form) > label {
+        display: block;
+        min-width: 0;
+    }
+    main form.flex-wrap:not(td form) > label:has(> input[name='search']) {
+        grid-column: 1 / -1;
+    }
+    main form.flex-wrap:not(td form) input[type='date'] {
+        padding-left: 8px;
+        padding-right: 4px;
+    }
+    /* A filter form beside a create/recharge button stacks full
+       width instead of squeezing both. */
+    main > div.flex-wrap:has(> form) {
+        flex-direction: column;
+        align-items: stretch;
+    }
+    main > div.flex-wrap:has(> form) > a {
+        width: 100%;
+    }
+    main a.rounded-full {
+        min-height: 38px;
+    }
+    /* Long values (email/URL) stay in the value column, wrapped. */
+    table[data-mobile-cards] td > a,
+    table[data-mobile-cards] td > span:not(.block) {
+        max-width: calc(66% - 14px);
+        text-align: right;
+    }
+    main .fixed.inset-0 label:has(> input[type='radio']) {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+    }
+}
+@media (max-width: 767px) {
+    /* Tab / action links get a real tap height on phones. */
+    main .flex-wrap > a,
+    main footer nav a {
+        display: inline-flex;
+        align-items: center;
+        min-height: 38px;
+    }
+}
+@media (max-width: 767px) {
+    table[data-mobile-cards] td details {
+        flex-basis: 100%;
+        text-align: left;
+    }
+    table[data-mobile-cards] td details form {
+        max-width: 100% !important;
+    }
+    main form:has(> input[type='file']) {
+        flex-direction: column;
+        align-items: stretch;
+        width: 100%;
+    }
+    input[type='file'] {
+        max-width: 100%;
+        width: 100%;
+    }
 }

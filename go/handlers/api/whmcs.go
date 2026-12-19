@@ -43,9 +43,7 @@ func whmcsOperator(r *web.Request) (*models.User, *web.Response) {
 	if plain == "" {
 		return nil, whmcsErr(http.StatusUnauthorized, "Unauthenticated.")
 	}
-	key, err := model.Query[models.APIKey]().
-		WhereEq("key_hash", models.HashAPIKey(plain)).
-		WhereNull("revoked_at").First(r)
+	key, err := apiKeyLookup(r, plain)
 	if err != nil {
 		return nil, whmcsErr(http.StatusUnauthorized, "Unauthenticated.")
 	}
@@ -53,10 +51,13 @@ func whmcsOperator(r *web.Request) (*models.User, *web.Response) {
 	if err != nil {
 		return nil, whmcsErr(http.StatusUnauthorized, "Unauthenticated.")
 	}
-	if user.Role != models.RoleAdmin && user.Role != models.RoleSP {
+	// PHP authorizeOperator: superadmin or SP; suspended always refused,
+	// SP must additionally be active (superadmin pending is allowed).
+	if user.Role != models.RoleSuperAdmin && user.Role != models.RoleAdmin && user.Role != models.RoleSP {
 		return nil, whmcsErr(http.StatusForbidden, "Operator role not allowed.")
 	}
-	if user.Status != "" && user.Status != "active" {
+	if user.Status == "suspend" || user.Status == "suspended" ||
+		(user.Role == models.RoleSP && user.Status != "" && user.Status != "active") {
 		return nil, whmcsErr(http.StatusForbidden, "Operator account suspended.")
 	}
 	if !ipAllowed(r, user.ID) {
@@ -186,7 +187,7 @@ func whmcsTarget(r *web.Request, operator *models.User) (models.User, *web.Respo
 	if err != nil {
 		return models.User{}, whmcsErr(http.StatusNotFound, "Account not found.")
 	}
-	if target.Role == models.RoleAdmin {
+	if target.IsAdmin() {
 		return models.User{}, whmcsErr(http.StatusForbidden, "Admin accounts cannot be modified.")
 	}
 	if operator.Role == models.RoleSP {
@@ -281,7 +282,7 @@ func WhmcsLookup(r *web.Request) *web.Response {
 		return whmcsErr(http.StatusNotFound, "Account not found.")
 	}
 	// Reuse scope guard by checking role/downline.
-	if target.Role == models.RoleAdmin {
+	if target.IsAdmin() {
 		return whmcsErr(http.StatusForbidden, "Admin accounts cannot be modified.")
 	}
 	if operator.Role == models.RoleSP {
@@ -459,7 +460,7 @@ func WhmcsProvision(r *web.Request) *web.Response {
 			return whmcsErr(http.StatusUnprocessableEntity, "An account with email "+email+" already exists.")
 		}
 		target = existing
-		if target.Role == models.RoleAdmin {
+		if target.IsAdmin() {
 			return whmcsErr(http.StatusForbidden, "Admin accounts cannot be modified.")
 		}
 		if boolField(b, "update_password_if_exists") {

@@ -7,4 +7,8 @@ var All = []laravel.Command{
 	&ExpirePlans{},
 	&RedispatchQueued{},
 	&LowBalanceNotify{},
+	&SettingsImport{},
+	&SyncInbox{},
+	&PollDLR{},
+	&GatewayBalance{},
 }

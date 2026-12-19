@@ -1,0 +1,8 @@
+{{template "mail::layout" .}}
+
+{{define "content"}}
+<h1>Low SMS balance</h1>
+<p>আসসালামু আলাইকুম {{.Name}},</p>
+<p>আপনার SoftCents SMS balance কমে এসেছে: <strong>৳{{.BalanceTaka}}</strong>। SMS পাঠানো বন্ধ হয়ে যাওয়ার আগেই recharge করুন।</p>
+{{template "mail::button" (dict "Label" "Recharge করুন" "URL" .RechargeURL)}}
+{{end}}

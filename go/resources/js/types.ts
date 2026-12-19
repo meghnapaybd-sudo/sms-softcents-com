@@ -3,11 +3,19 @@ export interface User {
     name: string;
     email: string;
     phone?: string | null;
-    role: 'admin' | 'customer';
+    role: 'superadmin' | 'admin' | 'sp' | 'ssp' | 'customer';
+    username?: string | null;
+    status?: string;
     balance_paisa: number;
     parent_id?: number | null;
     masking_rate_paisa?: number;
     non_masking_rate_paisa?: number;
+    image?: string | null;
+    company_name?: string | null;
+    white_label_title?: string | null;
+    address?: string | null;
+    low_blnc_alrt_paisa?: number;
+    created_at?: string;
 }
 
 export interface Paginator<T> {
@@ -25,6 +33,16 @@ export interface Rates {
     non_masking_paisa: number;
 }
 
+/** Display currency (server-converted; stored amounts stay BDT paisa). */
+export interface CurrencyInfo {
+    code: string;
+    name: string;
+    symbol: string;
+    position: 'left' | 'right';
+    rate: number;
+    is_default: boolean;
+}
+
 export interface SmsPackage {
     id: number;
     name: string;
@@ -39,8 +57,10 @@ export interface SmsPackage {
 export interface SenderId {
     id: number;
     user_id: number;
+    gateway_id?: number | null;
     name: string;
     masking: boolean;
+    is_default?: boolean;
     status: string;
     created_at: string;
     user?: User;
@@ -48,6 +68,7 @@ export interface SenderId {
 
 export interface Campaign {
     id: number;
+    name?: string | null;
     sender_label: string;
     masking: boolean;
     body: string;
@@ -58,6 +79,7 @@ export interface Campaign {
     status: string;
     source: string;
     created_at: string;
+    user?: User;
 }
 
 export interface SmsMessage {
@@ -70,6 +92,11 @@ export interface SmsMessage {
     cost_paisa: number;
     status: string;
     provider_id?: string | null;
+    gateway_id?: number | null;
+    gateway_name?: string | null;
+    gateway_driver?: string | null;
+    gateway_txnid?: string | null;
+    mno_txnid?: string | null;
     dlr_status?: string | null;
     created_at: string;
 }
@@ -87,13 +114,29 @@ export interface Contact {
     id: number;
     name: string;
     phone: string;
+    email?: string | null;
+    status?: boolean;
+    created_at?: string;
     groups?: ContactGroup[];
 }
 
 export interface ContactGroup {
     id: number;
     name: string;
+    status?: boolean;
+    created_at?: string;
     contacts_count?: number;
+}
+
+/** PHP recipient-list campaign (campaign_groups): a named numbers list. */
+export interface CampaignList {
+    id: number;
+    name: string;
+    numbers: string;
+    total_numbers: number;
+    description?: string | null;
+    status: boolean;
+    created_at: string;
 }
 
 export interface SmsTemplate {
@@ -119,14 +162,20 @@ export function taka(paisa: number): string {
 
 export interface SenderIp {
     id: number;
+    user_id?: number;
     ip_address: string;
     status: boolean;
     note?: string;
+    browser?: string | null;
     created_at: string;
+    user?: User;
 }
 
 export interface InboxMessage {
     id: number;
+    user_id?: number | null;
+    gateway_type?: string | null;
+    user?: User | null;
     sender: string;
     receiver: string;
     message: string;
@@ -143,7 +192,9 @@ export interface SupportTicket {
     message: string;
     priority: string;
     status: string;
+    last_reply_at?: string | null;
     created_at: string;
+    updated_at?: string;
     user?: User;
 }
 
@@ -157,14 +208,21 @@ export interface SupportTicketReply {
 
 export interface Plan {
     id: number; title: string; price_paisa: number;
+    allow_api?: boolean; features?: string | null;
     masking_rate_paisa: number; non_masking_rate_paisa: number;
     total_sms: number; duration: string; status: boolean;
 }
 export interface Recharge {
     id: number; amount_paisa: number; invoice_no: string; status: string; created_at: string; user?: User;
+    gateway_id?: number | null;
+    payment_method?: string | null; transaction_id?: string | null; proof_image?: string | null;
+    notes?: string | null; manual_data?: string | null;
 }
 export interface PlanSubscribe {
     id: number; price_paisa: number; status: string; created_at: string; plan?: Plan; user?: User;
+    invoice_no?: string | null; total_sms?: number; will_expire?: string | null;
+    gateway_id?: number | null;
+    payment_method?: string | null; transaction_id?: string | null;
 }
 
 export interface CmsItem {
@@ -188,5 +246,76 @@ export interface Gateway {
     status: boolean;
     is_manual: boolean;
     charge_paisa: number;
+    charge_percent_x100?: number;
     currency: string;
+    instructions?: string | null;
+}
+
+export interface QueueStats {
+    pending: number;
+    delayed: number;
+    reserved: number;
+    failed: number;
+    by_queue: { queue: string; total: number }[];
+    queued_messages: number;
+    gateway_name: string;
+}
+
+export interface SmsGateway {
+    id: number;
+    name: string;
+    type_id?: number | null;
+    driver: string;
+    namespace?: string | null;
+    priority: number;
+    status: boolean;
+    masking_rate_paisa: number;
+    non_masking_rate_paisa: number;
+    last_balance_paisa?: number | null;
+    last_balance_status?: string | null;
+    last_balance_at?: string | null;
+    params_sanitized?: string;
+    sender_count?: number;
+    created_at: string;
+}
+
+export interface GatewayType {
+    id: number;
+    name: string;
+    inputs: string;
+    namespace?: string | null;
+    driver?: string | null;
+    status: boolean;
+    created_at: string;
+}
+
+export interface Currency {
+    id: number;
+    name: string;
+    code: string;
+    rate: number;
+    symbol?: string | null;
+    position?: string | null;
+    status: boolean;
+    is_default: boolean;
+    created_at: string;
+}
+
+export interface BlogComment {
+    id: number;
+    blog_id: number;
+    comment_id?: number | null;
+    name: string;
+    email: string;
+    comment: string;
+    status: boolean;
+    created_at: string;
+    blog?: CmsItem;
+}
+
+export interface NewsletterSubscriber {
+    id: number;
+    email: string;
+    status: string;
+    created_at: string;
 }

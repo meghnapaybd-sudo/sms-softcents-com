@@ -30,32 +30,29 @@ func ImportContacts(r *web.Request) *web.Response {
 	user := models.CurrentUser(r)
 	file, header, err := r.FormFile("file")
 	if err != nil {
-		return web.Back().WithError("file", "CSV/XLSX file দিন।")
+		return web.Back().WithError("file", "Please provide a CSV/XLSX file.")
 	}
 	defer file.Close()
 	if header.Size > 10<<20 {
-		return web.Back().WithError("file", "File সর্বোচ্চ 10MB।")
+		return web.Back().WithError("file", "Maximum file size is 10MB.")
 	}
 	data, err := io.ReadAll(file)
 	if err != nil {
 		return web.Fail(err)
 	}
-	var rows [][]string
-	if strings.HasSuffix(strings.ToLower(header.Filename), ".xlsx") {
-		rows, err = readXLSX(data)
-	} else {
-		rows, err = csv.NewReader(bytes.NewReader(data)).ReadAll()
-	}
+	rows, err := ReadSpreadsheetRows(data, header.Filename)
 	if err != nil {
-		return web.Back().WithError("file", "File পড়া যায়নি: "+err.Error())
+		return web.Back().WithError("file", "Could not read file: "+err.Error())
 	}
+	// PHP bulk-contacts Status select: imported contacts get this status.
+	importStatus := r.FormValue("status") != "0" && !strings.EqualFold(r.FormValue("status"), "deactive")
 	groupID, _ := strconv.ParseInt(r.FormValue("group_id"), 10, 64)
 	var group *models.ContactGroup
 	if groupID > 0 {
 		g, err := model.Query[models.ContactGroup]().
 			WhereEq("id", groupID).WhereEq("user_id", user.ID).First(r)
 		if err != nil {
-			return web.Back().WithError("group_id", "Group পাওয়া যায়নি।")
+			return web.Back().WithError("group_id", "Group not found.")
 		}
 		group = &g
 	}
@@ -79,17 +76,25 @@ func ImportContacts(r *web.Request) *web.Response {
 		if len(row) > 1 && strings.TrimSpace(row[1]) != "" {
 			name = strings.TrimSpace(row[1])
 		}
-		contact := models.Contact{UserID: user.ID, Name: name, Phone: phone}
+		contact := models.Contact{UserID: user.ID, Name: name, Phone: phone, Status: importStatus}
+		if len(row) > 2 && strings.Contains(row[2], "@") {
+			email := strings.TrimSpace(row[2])
+			contact.Email = &email
+		}
 		if err := model.Create(r, &contact); err != nil {
 			skipped++
 			continue
+		}
+		if !importStatus {
+			contact.Status = false
+			_ = model.Save(r, &contact)
 		}
 		if group != nil {
 			_ = model.Attach(r, &contact, *group)
 		}
 		imported++
 	}
-	inertia.Flash(r, "toast", fmt.Sprintf("%d contact import হয়েছে, %d বাদ।", imported, skipped))
+	inertia.Flash(r, "toast", fmt.Sprintf("%d contacts imported, %d skipped.", imported, skipped))
 	return web.Back()
 }
 
@@ -101,9 +106,16 @@ func ExportContacts(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	rows := [][]string{{"Number", "Name"}}
+	rows := [][]string{{"Number", "Name", "Email", "Status"}}
 	for _, c := range contacts {
-		rows = append(rows, []string{c.Phone, c.Name})
+		email, status := "", "Active"
+		if c.Email != nil {
+			email = *c.Email
+		}
+		if !c.Status {
+			status = "Deactive"
+		}
+		rows = append(rows, []string{c.Phone, c.Name, email, status})
 	}
 	return download(r, "contacts", rows)
 }

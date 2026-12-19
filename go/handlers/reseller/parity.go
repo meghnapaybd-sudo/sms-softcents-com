@@ -18,6 +18,7 @@ import (
 	"go.laravel.com/web"
 
 	"app/models"
+	"app/uploads"
 )
 
 const impersonatorStackKey = "impersonator_stack"
@@ -35,7 +36,7 @@ func CanImpersonate(actor, target *models.User) bool {
 		return false
 	}
 	switch actor.Role {
-	case models.RoleAdmin:
+	case models.RoleAdmin, models.RoleSuperAdmin:
 		return true
 	case models.RoleSSP:
 		return target.ParentID != nil && *target.ParentID == actor.ID
@@ -64,10 +65,10 @@ func putStack(r *web.Request, stack []impersonator) {
 // LoginAs switches the session to a downline account (POST, CSRF-protected;
 // PHP used GET, we deliberately do not).
 func LoginAs(r *web.Request) *web.Response {
-	if err := auth.Authorize(r, models.ResellerOnly()); err != nil {
-		return web.Fail(err)
-	}
 	actor := models.CurrentUser(r)
+	if actor == nil || (!actor.IsAdmin() && !actor.IsReseller()) {
+		return web.Abort(http.StatusForbidden)
+	}
 	id, err := strconv.ParseInt(r.PathValue("child"), 10, 64)
 	if err != nil {
 		return web.Abort(http.StatusNotFound)
@@ -91,7 +92,7 @@ func LoginAs(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	putStack(r, stack)
-	inertia.Flash(r, "toast", target.Name+" হিসেবে login করা হয়েছে।")
+	inertia.Flash(r, "toast", "You are now logged in as "+target.Name+".")
 	return web.Redirect("/dashboard")
 }
 
@@ -111,8 +112,8 @@ func ReturnToAdmin(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	putStack(r, stack[:len(stack)-1])
-	inertia.Flash(r, "toast", "নিজের account-এ ফিরে এসেছেন।")
-	if actor.Role == models.RoleAdmin {
+	inertia.Flash(r, "toast", "You have returned to your own account.")
+	if actor.IsAdmin() {
 		return web.Redirect("/admin")
 	}
 	return web.Redirect("/reseller")
@@ -128,22 +129,36 @@ func ImpersonatorBanner(r *web.Request) any {
 }
 
 type WhiteLabelForm struct {
-	Title        string `json:"white_label_title"`
-	Logo         string `json:"white_label_logo"`
-	Phone        string `json:"white_label_phone"`
-	Email        string `json:"white_label_email"`
-	Footer       string `json:"white_label_footer"`
-	CustomDomain string `json:"custom_domain"`
+	CompanyName  *string `json:"company_name"`
+	Title        string  `json:"white_label_title"`
+	Logo         string  `json:"white_label_logo"`
+	Favicon      string  `json:"white_label_favicon"`
+	Phone        string  `json:"white_label_phone"`
+	Email        string  `json:"white_label_email"`
+	Footer       string  `json:"white_label_footer"`
+	CustomDomain string  `json:"custom_domain"`
+
+	// Optional image uploads, stored under uploads/white-label/ on the
+	// public disk; an uploaded file wins over the text path field.
+	LogoFile    *web.Upload `json:"white_label_logo_file"`
+	FaviconFile *web.Upload `json:"white_label_favicon_file"`
 }
 
 func (f *WhiteLabelForm) Rules() validation.Rules {
 	return validation.For(f,
+		rule.Field(&f.CompanyName, rule.Max(255)),
 		rule.Field(&f.Title, rule.Max(255)),
 		rule.Field(&f.Logo, rule.Max(500)),
+		rule.Field(&f.Favicon, rule.Max(500)),
 		rule.Field(&f.Phone, rule.Max(30)),
 		rule.Field(&f.Email, rule.Max(255)),
 		rule.Field(&f.Footer, rule.Max(500)),
 		rule.Field(&f.CustomDomain, rule.Max(255)),
+		// Content-sniffed image checks; favicon also allows .ico.
+		rule.Field(&f.LogoFile, rule.Image, rule.Max(uploads.MaxImageKB)),
+		rule.Field(&f.FaviconFile,
+			rule.Mimes("png", "jpg", "gif", "webp", "ico"),
+			rule.Max(uploads.MaxFaviconKB)),
 	)
 }
 
@@ -163,7 +178,13 @@ func WhiteLabelUpdate(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	user := models.CurrentUser(r)
+	// Reload: the session user can be a stale snapshot, and saving it
+	// wholesale would wipe logo/favicon/balance changed since.
+	fresh, err := model.Find[models.User](r, models.CurrentUser(r).ID)
+	if err != nil {
+		return web.Fail(err)
+	}
+	user := &fresh
 	set := func(dst **string, v string) {
 		v = strings.TrimSpace(v)
 		if v == "" {
@@ -172,68 +193,63 @@ func WhiteLabelUpdate(r *web.Request) *web.Response {
 			*dst = &v
 		}
 	}
+	if form.CompanyName != nil {
+		set(&user.CompanyName, *form.CompanyName)
+	}
 	set(&user.WhiteLabelTitle, form.Title)
-	set(&user.WhiteLabelLogo, form.Logo)
 	set(&user.WhiteLabelPhone, form.Phone)
 	set(&user.WhiteLabelEmail, form.Email)
 	set(&user.WhiteLabelFooter, form.Footer)
 	set(&user.CustomDomain, form.CustomDomain)
+
+	// Logo/favicon: uploaded file wins, then a non-empty text path, then
+	// the existing value is kept (same keep-existing rule as admin
+	// general settings, so saving the form never wipes an upload).
+	type storedImage struct{ oldPath, newPath string }
+	var stored []storedImage
+	applyImage := func(dst **string, text string, upload *web.Upload) error {
+		old := ""
+		if *dst != nil {
+			old = **dst
+		}
+		if upload != nil {
+			path, err := uploads.StoreImage(r, upload, "white-label")
+			if err != nil {
+				return err
+			}
+			stored = append(stored, storedImage{old, path})
+			*dst = &path
+			return nil
+		}
+		if strings.TrimSpace(text) != "" {
+			set(dst, text)
+		}
+		return nil
+	}
+	cleanupNew := func() {
+		for _, s := range stored {
+			uploads.DeleteImage(r, s.newPath)
+		}
+	}
+	if err := applyImage(&user.WhiteLabelLogo, form.Logo, form.LogoFile); err != nil {
+		cleanupNew()
+		return web.Fail(err)
+	}
+	if err := applyImage(&user.WhiteLabelFavicon, form.Favicon, form.FaviconFile); err != nil {
+		cleanupNew()
+		return web.Fail(err)
+	}
 	if err := model.Save(r, user); err != nil {
+		cleanupNew()
 		return web.Fail(err)
 	}
-	inertia.Flash(r, "toast", "White-label settings সেভ হয়েছে।")
+	for _, s := range stored {
+		if s.oldPath != "" && s.oldPath != s.newPath {
+			uploads.DeleteImage(r, s.oldPath)
+		}
+	}
+	inertia.Flash(r, "toast", "White-label settings saved.")
 	return web.Back()
-}
-
-// ProfitLoss reports reseller profit credits + downline send volume for a
-// period (PHP ProfitLossService, simplified to ledger-accurate figures).
-func ProfitLoss(r *web.Request) *web.Response {
-	if err := auth.Authorize(r, models.ResellerOnly()); err != nil {
-		return web.Fail(err)
-	}
-	user := models.CurrentUser(r)
-	q := r.URL.Query()
-	from, to := periodRange(q.Get("preset"), q.Get("from_date"), q.Get("to_date"))
-
-	credits, err := model.Query[models.Transaction]().
-		WhereEq("user_id", user.ID).WhereEq("type", "reseller_profit").
-		WhereBetween("created_at", from, to).Get(r)
-	if err != nil {
-		return web.Fail(err)
-	}
-	var profitPaisa int64
-	for _, c := range credits {
-		profitPaisa += c.AmountPaisa
-	}
-	children, err := model.Query[models.User]().WhereEq("parent_id", user.ID).Get(r)
-	if err != nil {
-		return web.Fail(err)
-	}
-	childIDs := make([]any, 0, len(children))
-	for _, c := range children {
-		childIDs = append(childIDs, c.ID)
-	}
-	var downlineCost, downlineMessages int64
-	if len(childIDs) > 0 {
-		downlineCost, _ = model.Query[models.Campaign]().
-			WhereIn("user_id", childIDs).WhereBetween("created_at", from, to).
-			Sum[int64](r, "total_cost_paisa")
-		downlineMessages, _ = model.Query[models.Message]().
-			WhereIn("user_id", childIDs).WhereBetween("created_at", from, to).
-			Sum[int64](r, "segments")
-	}
-	if strings.Contains(r.Header.Get("Accept"), "application/json") {
-		return web.JSON(map[string]any{
-			"from": from, "to": to, "profit_paisa": profitPaisa,
-			"profit_credits": len(credits), "downline_cost_paisa": downlineCost,
-			"downline_segments": downlineMessages, "children": len(children),
-		})
-	}
-	return inertia.Render("ProfitLoss", inertia.Props{
-		"from": from, "to": to, "profit_paisa": profitPaisa,
-		"profit_credits": len(credits), "downline_cost_paisa": downlineCost,
-		"downline_segments": downlineMessages, "children": children,
-	})
 }
 
 func periodRange(preset, fromDate, toDate string) (time.Time, time.Time) {
@@ -249,6 +265,9 @@ func periodRange(preset, fromDate, toDate string) (time.Time, time.Time) {
 	case "last_month":
 		first := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
 		return first.AddDate(0, -1, 0), first
+	case "this_month":
+		return time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location()),
+			day.AddDate(0, 0, 1)
 	case "all_time":
 		return time.Unix(0, 0), day.AddDate(0, 0, 1)
 	}
@@ -262,4 +281,31 @@ func periodRange(preset, fromDate, toDate string) (time.Time, time.Time) {
 	// Default: this month (PHP default).
 	return time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location()),
 		day.AddDate(0, 0, 1)
+}
+
+// ProfitLossExport downloads profit credits as CSV (PHP profit-loss export).
+func ProfitLossExport(r *web.Request) *web.Response {
+	if err := auth.Authorize(r, models.ResellerOnly()); err != nil {
+		return web.Fail(err)
+	}
+	user := models.CurrentUser(r)
+	q := r.URL.Query()
+	from, to := periodRange(q.Get("preset"), q.Get("from_date"), q.Get("to_date"))
+	credits, err := model.Query[models.Transaction]().
+		WhereEq("user_id", user.ID).WhereEq("type", "reseller_profit").
+		WhereBetween("created_at", from, to).Latest().Latest("id").Limit(5000).Get(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	var b strings.Builder
+	b.WriteString("id,created_at,amount_paisa,balance_after_paisa,reference\n")
+	for _, c := range credits {
+		ref := ""
+		if c.Reference != nil {
+			ref = *c.Reference
+		}
+		b.WriteString(strconv.FormatInt(c.ID, 10) + "," + c.CreatedAt.Format(time.RFC3339) + "," +
+			strconv.FormatInt(c.AmountPaisa, 10) + "," + strconv.FormatInt(c.BalanceAfterPaisa, 10) + "," + ref + "\n")
+	}
+	return web.Attachment("profit-loss.csv", strings.NewReader(b.String()))
 }

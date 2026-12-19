@@ -5,8 +5,10 @@
 package cms
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"go.laravel.com/auth"
 	"go.laravel.com/inertia"
@@ -50,7 +52,8 @@ func List(itemType, page string) func(*web.Request) *web.Response {
 	}
 }
 
-// Show renders one blog/service by slug.
+// Show renders one blog/service by slug. Blogs also carry their
+// approved comments (public store: CommentStore).
 func Show(itemType, page string) func(*web.Request) *web.Response {
 	return func(r *web.Request) *web.Response {
 		item, err := model.Query[models.CMSItem]().
@@ -59,7 +62,15 @@ func Show(itemType, page string) func(*web.Request) *web.Response {
 		if err != nil {
 			return web.Abort(http.StatusNotFound)
 		}
-		return inertia.Render(page, inertia.Props{"item": item})
+		props := inertia.Props{"item": item}
+		if itemType == "blog" {
+			comments, err := approvedComments(r, item.ID)
+			if err != nil {
+				return web.Fail(err)
+			}
+			props["comments"] = comments
+		}
+		return inertia.Render(page, props)
 	}
 }
 
@@ -86,7 +97,7 @@ func NewsletterStore(r *web.Request) *web.Response {
 			return web.Fail(err)
 		}
 	}
-	inertia.Flash(r, "toast", "Newsletter-এ subscribe করা হয়েছে।")
+	inertia.Flash(r, "toast", "Subscribed to the newsletter.")
 	return web.Back()
 }
 
@@ -118,11 +129,11 @@ func ContactStore(r *web.Request) *web.Response {
 	if title == "" {
 		title = "Contact message"
 	}
-	row := models.CMSItem{Type: "message", Slug: "msg", Title: title, Body: &body, Status: false}
+	row := models.CMSItem{Type: "message", Slug: fmt.Sprintf("msg-%d", time.Now().UnixNano()), Title: title, Body: &body, Status: false}
 	if err := model.Create(r, &row); err != nil {
 		return web.Fail(err)
 	}
-	inertia.Flash(r, "toast", "Message পাঠানো হয়েছে।")
+	inertia.Flash(r, "toast", "Message has been sent.")
 	return web.Back()
 }
 
@@ -191,7 +202,7 @@ func AdminStore(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	if !validTypes[form.Type] {
-		return web.Back().WithError("type", "অজানা content type।")
+		return web.Back().WithError("type", "Unknown content type.")
 	}
 	slug := form.Slug
 	if slug == "" {
@@ -209,7 +220,7 @@ func AdminStore(r *web.Request) *web.Response {
 	if err := model.Create(r, &row); err != nil {
 		return web.Fail(err)
 	}
-	inertia.Flash(r, "toast", "Content তৈরি হয়েছে।")
+	inertia.Flash(r, "toast", "Content has been created.")
 	return web.Back()
 }
 
@@ -240,7 +251,7 @@ func AdminUpdate(r *web.Request) *web.Response {
 	if err := model.Save(r, &row); err != nil {
 		return web.Fail(err)
 	}
-	inertia.Flash(r, "toast", "Content আপডেট হয়েছে।")
+	inertia.Flash(r, "toast", "Content has been updated.")
 	return web.Back()
 }
 
@@ -255,6 +266,6 @@ func AdminDestroy(r *web.Request) *web.Response {
 	if err := model.Delete(r, &row); err != nil {
 		return web.Fail(err)
 	}
-	inertia.Flash(r, "toast", "Content মুছে ফেলা হয়েছে।")
+	inertia.Flash(r, "toast", "Content has been deleted.")
 	return web.Back()
 }

@@ -20,6 +20,9 @@ type SignUp struct {
 	Phone                string `json:"phone"`
 	Password             string `json:"password"`
 	PasswordConfirmation string `json:"password_confirmation"`
+	// Terms mirrors the PHP 2-step register: step 1 shows the Terms &
+	// Conditions, step 2 is the form, and `terms` is required server-side.
+	Terms bool `json:"terms"`
 }
 
 func (f *SignUp) Rules() validation.Rules {
@@ -28,6 +31,7 @@ func (f *SignUp) Rules() validation.Rules {
 		rule.Field(&f.Email, rule.Required, rule.Email, model.Unique[models.User]()),
 		rule.Field(&f.Phone, rule.Max(20)),
 		rule.Field(&f.Password, rule.Required, rule.Min(8), hash.Password, rule.Confirmed),
+		rule.Field(&f.Terms, rule.Accepted),
 	)
 }
 
@@ -45,7 +49,7 @@ func Store(r *web.Request) *web.Response {
 	if form.Phone != "" {
 		normalized, err := sms.NormalizeNumber(form.Phone)
 		if err != nil {
-			return web.Invalid("phone", "সঠিক বাংলাদেশি মোবাইল নম্বর দিন (01XXXXXXXXX)।")
+			return web.Invalid("phone", "Enter a valid Bangladeshi mobile number (01XXXXXXXXX).")
 		}
 		phone = &normalized
 	}

@@ -108,20 +108,24 @@ type Plan struct {
 type PlanSubscribe struct {
 	model.Model
 
-	ID                  int64      `json:"id"`
-	PlanID              int64      `json:"plan_id"`
-	GatewayID           *int64     `json:"gateway_id"`
-	UserID              int64      `json:"user_id"`
-	InvoiceNo           *string    `json:"invoice_no"`
-	PricePaisa          int64      `json:"price_paisa"`
-	MaskingRatePaisa    int64      `json:"masking_rate_paisa"`
-	NonMaskingRatePaisa int64      `json:"non_masking_rate_paisa"`
-	TotalSMS            int64      `json:"total_sms" db:",default"`
-	Status              string     `json:"status" db:",default"` // pending, approved, rejected
-	ManualData          *string    `json:"manual_data"`
-	WillExpire          *time.Time `json:"will_expire"`
-	CreatedAt           time.Time  `json:"created_at"`
-	UpdatedAt           time.Time  `json:"updated_at"`
+	ID                  int64   `json:"id"`
+	PlanID              int64   `json:"plan_id"`
+	GatewayID           *int64  `json:"gateway_id"`
+	UserID              int64   `json:"user_id"`
+	InvoiceNo           *string `json:"invoice_no"`
+	PricePaisa          int64   `json:"price_paisa"`
+	MaskingRatePaisa    int64   `json:"masking_rate_paisa"`
+	NonMaskingRatePaisa int64   `json:"non_masking_rate_paisa"`
+	TotalSMS            int64   `json:"total_sms" db:",default"`
+	Status              string  `json:"status" db:",default"` // pending, approved, rejected
+	// PaymentMethod + TransactionID are the PHP subscribe modal fields
+	// (Bank/bKash/Rocket/Nagad/Upay + TrxID).
+	PaymentMethod *string    `json:"payment_method"`
+	TransactionID *string    `json:"transaction_id"`
+	ManualData    *string    `json:"manual_data"`
+	WillExpire    *time.Time `json:"will_expire"`
+	CreatedAt     time.Time  `json:"created_at"`
+	UpdatedAt     time.Time  `json:"updated_at"`
 
 	Plan *Plan `json:"plan,omitzero" model:"belongs_to"`
 	User *User `json:"user,omitzero" model:"belongs_to"`
@@ -135,12 +139,20 @@ func (PlanSubscribe) TableName() string { return "plan_subscribes" }
 type Recharge struct {
 	model.Model
 
-	ID             int64     `json:"id"`
-	UserID         int64     `json:"user_id"`
-	GatewayID      *int64    `json:"gateway_id"`
-	AmountPaisa    int64     `json:"amount_paisa"`
-	InvoiceNo      string    `json:"invoice_no"`
-	ManualData     *string   `json:"manual_data"`
+	ID          int64  `json:"id"`
+	UserID      int64  `json:"user_id"`
+	GatewayID   *int64 `json:"gateway_id"`
+	AmountPaisa int64  `json:"amount_paisa"`
+	InvoiceNo   string `json:"invoice_no"`
+	// PaymentMethod/TransactionID/ProofImage capture the manual
+	// checkout proof (PHP manual gateway TrxID + proof image upload).
+	PaymentMethod *string `json:"payment_method"`
+	TransactionID *string `json:"transaction_id"`
+	ProofImage    *string `json:"proof_image"`
+	ManualData    *string `json:"manual_data"`
+	// Attachment is the payment receipt/screenshot (PHP
+	// recharges.attachment), uploads/receipts/… on the public disk.
+	Attachment     *string   `json:"attachment"`
 	Status         string    `json:"status" db:",default"` // pending, approved, rejected
 	Notes          *string   `json:"notes"`
 	ResellerID     *int64    `json:"reseller_id"`

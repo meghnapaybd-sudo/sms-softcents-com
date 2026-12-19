@@ -17,6 +17,7 @@ import (
 	"app/handlers/reseller"
 	"app/jobs"
 	"app/listeners"
+	"app/mailing"
 	"app/models"
 	"app/resources"
 	"app/routes"
@@ -55,14 +56,29 @@ func Options() laravel.Options {
 		Jobs:      jobs.All,
 
 		Services: laravel.BuildServices(services.New),
+
+		// Platform SMTP transport (MAIL_MAILER=smtp); real sending also
+		// requires MAIL_LIVE=true, otherwise mail stays on the log mailer.
+		Register: func(app *laravel.Registrar) error {
+			app.Mailer("smtp", mailing.SMTPTransportFromEnv(func(k string) string {
+				return app.Env().String(k)
+			}))
+			return nil
+		},
 	}
 }
 
 func share(r *web.Request) (inertia.Props, error) {
+	user := models.CurrentUser(r)
+	var unread int64
+	if user != nil {
+		unread, _ = models.UnreadNotificationCount(r, user.ID)
+	}
 	return inertia.Props{
-		"name":         config.From(r).App.Name,
-		"status":       r.Session().Get("status"),
-		"auth.user":    models.CurrentUser(r),
-		"impersonator": reseller.ImpersonatorBanner(r),
+		"name":                 config.From(r).App.Name,
+		"status":               r.Session().Get("status"),
+		"auth.user":            user,
+		"impersonator":         reseller.ImpersonatorBanner(r),
+		"unread_notifications": unread,
 	}, nil
 }

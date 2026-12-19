@@ -1,12 +1,17 @@
 package sessions
 
 import (
+	"strings"
+
 	"go.laravel.com/auth"
 	"go.laravel.com/inertia"
+	"go.laravel.com/model"
 	"go.laravel.com/rate"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
+
+	"app/models"
 )
 
 type Login struct {
@@ -17,7 +22,7 @@ type Login struct {
 
 func (f *Login) Rules() validation.Rules {
 	return validation.For(f,
-		rule.Field(&f.Email, rule.Required, rule.Email),
+		rule.Field(&f.Email, rule.Required),
 		rule.Field(&f.Password, rule.Required),
 	)
 }
@@ -32,7 +37,14 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	if err := auth.AttemptThrottled(r, form.Email, form.Password, form.Remember, rate.PerMinute(5)); err != nil {
+	// Old panel login accepts "Email address or username".
+	identifier := strings.TrimSpace(form.Email)
+	if !strings.Contains(identifier, "@") {
+		if user, err := model.Query[models.User]().WhereEq("username", identifier).First(r); err == nil {
+			identifier = user.Email
+		}
+	}
+	if err := auth.AttemptThrottled(r, identifier, form.Password, form.Remember, rate.PerMinute(5)); err != nil {
 		return web.Fail(err)
 	}
 

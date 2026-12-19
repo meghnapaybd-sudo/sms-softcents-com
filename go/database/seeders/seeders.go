@@ -59,14 +59,14 @@ func database(ctx context.Context) error {
 
 	// CMS demo content (admin edits real content in /admin/cms).
 	cms := []models.CMSItem{
-		{Type: "page", Slug: "about-us", Title: "About Us", Body: strPtr("SoftCents SMS — masking ও non-masking bulk SMS service।"), Status: true},
-		{Type: "page", Slug: "privacy", Title: "Privacy Policy", Body: strPtr("আপনার তথ্য সুরক্ষিত রাখা হয়।"), Status: true},
-		{Type: "page", Slug: "refund", Title: "Refund Policy", Body: strPtr("Refund policy এখানে লিখুন।"), Status: true},
-		{Type: "page", Slug: "terms", Title: "Terms of Service", Body: strPtr("Terms of service এখানে লিখুন।"), Status: true},
-		{Type: "page", Slug: "contact-us", Title: "Contact Us", Body: strPtr("আমাদের সাথে যোগাযোগ করুন।"), Status: true},
-		{Type: "faq", Slug: "how-to-send", Title: "কীভাবে SMS পাঠাবো?", Body: strPtr("Dashboard থেকে SMS পাঠান পেজে যান।"), Status: true},
-		{Type: "service", Slug: "masking-sms", Title: "Masking SMS", Excerpt: strPtr("নিজের brand নামে SMS"), Body: strPtr("Sender ID দিয়ে masking SMS পাঠান।"), Status: true},
-		{Type: "blog", Slug: "welcome", Title: "Welcome to SoftCents SMS", Excerpt: strPtr("শুরু করুন"), Body: strPtr("SoftCents SMS-এ স্বাগতম।"), Status: true},
+		{Type: "page", Slug: "about-us", Title: "About Us", Body: strPtr("SoftCents SMS — masking and non-masking bulk SMS service."), Status: true},
+		{Type: "page", Slug: "privacy", Title: "Privacy Policy", Body: strPtr("Your information is kept secure."), Status: true},
+		{Type: "page", Slug: "refund", Title: "Refund Policy", Body: strPtr("Write the refund policy here."), Status: true},
+		{Type: "page", Slug: "terms", Title: "Terms of Service", Body: strPtr("Write the terms of service here."), Status: true},
+		{Type: "page", Slug: "contact-us", Title: "Contact Us", Body: strPtr("Contact us."), Status: true},
+		{Type: "faq", Slug: "how-to-send", Title: "How do I send an SMS?", Body: strPtr("Go to the Send SMS page from the dashboard."), Status: true},
+		{Type: "service", Slug: "masking-sms", Title: "Masking SMS", Excerpt: strPtr("SMS with your own brand name"), Body: strPtr("Send masking SMS with your Sender ID."), Status: true},
+		{Type: "blog", Slug: "welcome", Title: "Welcome to SoftCents SMS", Excerpt: strPtr("Get started"), Body: strPtr("Welcome to SoftCents SMS."), Status: true},
 	}
 	for i := range cms {
 		if err := model.Create(ctx, &cms[i]); err != nil {

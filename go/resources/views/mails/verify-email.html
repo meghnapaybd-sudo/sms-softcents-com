@@ -1,0 +1,13 @@
+{{template "mail::layout" .}}
+
+{{define "content"}}
+<h1>Email verify করুন</h1>
+<p>আসসালামু আলাইকুম {{.Name}},</p>
+<p>SoftCents SMS-এ register করার জন্য ধন্যবাদ। নিচের button-এ click করে আপনার email address verify করুন।</p>
+{{template "mail::button" (dict "Label" "Verify email" "URL" .URL)}}
+<p>আপনি এই অ্যাকাউন্ট তৈরি না করে থাকলে এই email উপেক্ষা করুন।</p>
+{{end}}
+
+{{define "subcopy"}}
+Button কাজ না করলে এই link browser-এ খুলুন: {{.URL}}
+{{end}}

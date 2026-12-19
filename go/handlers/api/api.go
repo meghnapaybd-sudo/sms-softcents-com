@@ -63,20 +63,25 @@ func Send(r *web.Request) *web.Response {
 		recipients = append(recipients, form.To)
 	}
 
-	label, masking, senderRowID, err := resolveSender(r, user, form.SenderID, form.Masking)
+	label, masking, senderRowID, sender, err := resolveSender(r, user, form.SenderID, form.Masking)
 	if err != nil {
 		return web.JSON(map[string]string{"error": err.Error()}).WithStatus(http.StatusUnprocessableEntity)
 	}
 
 	svc := services.From(r)
+	sel := svc.ResolveForSenderPtr(r, sender)
 	result, err := actions.SendSMS(r, svc.Gateway, svc.Rates, actions.SendInput{
-		UserID:      user.ID,
-		SenderID:    senderRowID,
-		SenderLabel: label,
-		Masking:     masking,
-		Recipients:  recipients,
-		Body:        body,
-		Source:      "api",
+		UserID:        user.ID,
+		SenderID:      senderRowID,
+		SenderLabel:   label,
+		Masking:       masking,
+		Recipients:    recipients,
+		Body:          body,
+		Source:        "api",
+		Gateway:       sel.Gateway,
+		GatewayID:     sel.GatewayID,
+		GatewayName:   sel.DisplayName(),
+		GatewayDriver: sel.Driver,
 	})
 	if err != nil {
 		switch {
@@ -90,13 +95,15 @@ func Send(r *web.Request) *web.Response {
 	}
 
 	return web.JSON(map[string]any{
-		"campaign_id":   result.Campaign.ID,
-		"recipients":    result.Quote.Recipients,
-		"segments":      result.Quote.Analysis.Segments,
-		"encoding":      result.Quote.Analysis.Encoding,
-		"cost_paisa":    result.Quote.CostPaisa,
-		"balance_paisa": result.BalanceAfter,
-		"status":        result.Campaign.Status,
+		"campaign_id":    result.Campaign.ID,
+		"recipients":     result.Quote.Recipients,
+		"segments":       result.Quote.Analysis.Segments,
+		"encoding":       result.Quote.Analysis.Encoding,
+		"cost_paisa":     result.Quote.CostPaisa,
+		"balance_paisa":  result.BalanceAfter,
+		"status":         result.Campaign.Status,
+		"gateway":        result.GatewayName,
+		"gateway_driver": result.GatewayDriver,
 	}).WithStatus(http.StatusCreated)
 }
 
@@ -167,10 +174,7 @@ func authenticate(r *web.Request) (*models.User, error) {
 		return nil, errors.New("missing api key")
 	}
 
-	key, err := model.Query[models.APIKey]().
-		WhereEq("key_hash", models.HashAPIKey(plain)).
-		WhereNull("revoked_at").
-		First(r)
+	key, err := apiKeyLookup(r, plain)
 	if err != nil {
 		return nil, err
 	}
@@ -187,12 +191,25 @@ func authenticate(r *web.Request) (*models.User, error) {
 	return &user, nil
 }
 
-func resolveSender(r *web.Request, user *models.User, label string, masking bool) (string, bool, *int64, error) {
+func resolveSender(r *web.Request, user *models.User, label string, masking bool) (string, bool, *int64, *models.SenderID, error) {
 	if label == "" {
 		if masking {
-			return "", false, nil, errors.New("masking send requires an approved sender_id")
+			return "", false, nil, nil, errors.New("masking send requires an approved sender_id")
 		}
-		return "Non-Masking", false, nil, nil
+		// Default to the user's first approved Sender ID (PHP compat
+		// behaviour); live providers reject the literal "Non-Masking".
+		sender, err := model.Query[models.SenderID]().
+			WhereEq("user_id", user.ID).
+			WhereEq("status", "approved").
+			OrderByDesc("is_default").OrderBy("id").
+			First(r)
+		if err == nil {
+			return sender.Name, sender.Masking, &sender.ID, &sender, nil
+		}
+		if services.From(r).IsMock() {
+			return "Non-Masking", false, nil, nil, nil
+		}
+		return "", false, nil, nil, errors.New("no approved sender_id on this account")
 	}
 
 	sender, err := model.Query[models.SenderID]().
@@ -201,9 +218,9 @@ func resolveSender(r *web.Request, user *models.User, label string, masking bool
 		WhereEq("status", "approved").
 		First(r)
 	if err != nil {
-		return "", false, nil, errors.New("sender_id is not approved for this account")
+		return "", false, nil, nil, errors.New("sender_id is not approved for this account")
 	}
-	return sender.Name, sender.Masking, &sender.ID, nil
+	return sender.Name, sender.Masking, &sender.ID, &sender, nil
 }
 
 func unauthorized() *web.Response {

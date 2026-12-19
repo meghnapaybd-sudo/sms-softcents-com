@@ -8,9 +8,19 @@ import (
 	"app/models"
 )
 
+// Show renders the role's PHP-parity dashboard (admin / SP / SSP /
+// customer), defaulting to the Today filter exactly like the PHP
+// index() actions. The filter bar and chart year dropdowns then refresh
+// through the JSON endpoints in statistics.go.
 func Show(r *web.Request) *web.Response {
 	user := models.CurrentUser(r)
 
+	data, err := dashboardData(r, user, statsFilters{Filter: "today"})
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	// Legacy props kept for compatibility (own recent campaigns).
 	campaigns, err := model.Query[models.Campaign]().
 		WhereEq("user_id", user.ID).
 		Latest().Latest("id").
@@ -19,27 +29,18 @@ func Show(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	messagesSent, err := model.Query[models.Message]().WhereEq("user_id", user.ID).Count(r)
-	if err != nil {
-		return web.Fail(err)
+	stats, _ := data["stats"].(map[string]int64)
+	legacy := map[string]int64{}
+	for k, v := range stats {
+		legacy[k] = v
 	}
-	delivered, err := model.Query[models.Message]().
-		WhereEq("user_id", user.ID).WhereEq("status", "delivered").Count(r)
-	if err != nil {
-		return web.Fail(err)
-	}
-	contacts, err := model.Query[models.Contact]().WhereEq("user_id", user.ID).Count(r)
-	if err != nil {
-		return web.Fail(err)
-	}
+	legacy["messages_sent"] = stats["total_sms"]
+	legacy["delivered"] = stats["success_sms"]
 
 	return inertia.Render("Dashboard", inertia.Props{
+		"dashboard":     data,
 		"balance_paisa": user.BalancePaisa,
 		"campaigns":     campaigns,
-		"stats": map[string]int64{
-			"messages_sent": int64(messagesSent),
-			"delivered":     int64(delivered),
-			"contacts":      int64(contacts),
-		},
+		"stats":         legacy,
 	})
 }

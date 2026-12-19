@@ -10,10 +10,14 @@ import (
 type Contact struct {
 	model.Model
 
-	ID        int64     `json:"id"`
-	UserID    int64     `json:"user_id"`
-	Name      string    `json:"name"`
-	Phone     string    `json:"phone"`
+	ID     int64  `json:"id"`
+	UserID int64  `json:"user_id"`
+	Name   string `json:"name"`
+	Phone  string `json:"phone"`
+	// Email + Status mirror the PHP contacts book columns (user_email,
+	// status active/deactive); status defaults active.
+	Email     *string   `json:"email"`
+	Status    bool      `json:"status" db:",default"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 
@@ -25,9 +29,11 @@ type Contact struct {
 type ContactGroup struct {
 	model.Model
 
-	ID        int64     `json:"id"`
-	UserID    int64     `json:"user_id"`
-	Name      string    `json:"name"`
+	ID     int64  `json:"id"`
+	UserID int64  `json:"user_id"`
+	Name   string `json:"name"`
+	// Status mirrors the PHP groups status (active/deactive).
+	Status    bool      `json:"status" db:",default"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 

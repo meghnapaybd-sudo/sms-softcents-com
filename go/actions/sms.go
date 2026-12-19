@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"go.laravel.com/date"
 	"go.laravel.com/db"
@@ -26,10 +27,27 @@ type SendInput struct {
 	Recipients  []string // raw numbers; normalized here
 	Body        string
 	Source      string // web, api, file, group, dynamic
+	// Name is the Create Campaign name snapshot (campaigns.name).
+	Name *string
 	// Queued records messages as queued and dispatches SendSmsJob per
 	// message after commit (PHP SendSmsJob on the sms queue). Balance is
 	// still debited up front, exactly like the synchronous path.
 	Queued bool
+	// ScheduledAt in the future records queued messages with
+	// scheduled_at set and does not dispatch until due (scheduler
+	// redispatch sweep). Balance debited up front like PHP.
+	ScheduledAt *time.Time
+	// Gateway is the per-sender resolved gateway (services.
+	// ResolveGatewayForSender / ResolveGateway): the sender's
+	// gateway_id row decides the driver, with the mock/live-flag
+	// fail-closed rules already applied by the resolver. Nil falls
+	// back to the gateway argument of SendSMS. GatewayID/Name/Driver
+	// describe that selection and are stored on every message row
+	// (PHP sms.gateway_* fields); Name/Driver never hold credentials.
+	Gateway       sms.Gateway
+	GatewayID     *int64
+	GatewayName   string
+	GatewayDriver string
 }
 
 // SendResult reports what a send created and charged.
@@ -39,6 +57,10 @@ type SendResult struct {
 	BalanceAfter   int64
 	MessageIDs     []int64
 	InvalidNumbers []string
+	// Gateway selection actually used (see SendInput.Gateway).
+	GatewayID     *int64
+	GatewayName   string
+	GatewayDriver string
 }
 
 var ErrNoRecipients = errors.New("actions: no valid recipients")
@@ -48,9 +70,11 @@ var ErrNoRecipients = errors.New("actions: no valid recipients")
 // all in one transaction, with the user row locked so concurrent sends cannot
 // overdraw the balance.
 //
-// The gateway wired up today is the mock (no network). When a real provider
-// lands, its calls must move after the commit (a queued job), never inside
-// this transaction.
+// The gateway is the per-sender selection when SendInput.Gateway is set
+// (mock by default; a real driver only when SMS_GATEWAY_LIVE and complete
+// credentials, otherwise fail-closed). Synchronous sends call it inside
+// the transaction as before; queued sends hand off to SendSmsJob, which
+// re-resolves the same gateway row after commit.
 func SendSMS(ctx context.Context, gateway sms.Gateway, rates sms.Rates, in SendInput) (SendResult, error) {
 	valid, invalid := sms.ParseRecipients(strings.Join(in.Recipients, ","))
 	if len(invalid) > 0 {
@@ -64,6 +88,16 @@ func SendSMS(ctx context.Context, gateway sms.Gateway, rates sms.Rates, in SendI
 	}
 	if in.Source == "" {
 		in.Source = "web"
+	}
+	scheduledFuture := in.ScheduledAt != nil && in.ScheduledAt.After(time.Now())
+	if scheduledFuture {
+		in.Queued = true
+	}
+
+	// Per-sender gateway selection wins over the boot-time gateway;
+	// the resolver has already applied mock/live fail-closed rules.
+	if in.Gateway != nil {
+		gateway = in.Gateway
 	}
 
 	quote := rates.Price(in.Body, len(valid), in.Masking)
@@ -81,6 +115,7 @@ func SendSMS(ctx context.Context, gateway sms.Gateway, rates sms.Rates, in SendI
 
 		campaign := models.Campaign{
 			UserID:         in.UserID,
+			Name:           in.Name,
 			SenderID:       in.SenderID,
 			SenderLabel:    in.SenderLabel,
 			Masking:        in.Masking,
@@ -91,6 +126,7 @@ func SendSMS(ctx context.Context, gateway sms.Gateway, rates sms.Rates, in SendI
 			TotalCostPaisa: quote.CostPaisa,
 			Status:         map[bool]string{true: "queued", false: "sending"}[in.Queued],
 			Source:         in.Source,
+			ScheduledAt:    in.ScheduledAt,
 		}
 		if err := model.Create(ctx, &campaign); err != nil {
 			return err
@@ -110,16 +146,32 @@ func SendSMS(ctx context.Context, gateway sms.Gateway, rates sms.Rates, in SendI
 				status = sent.Status
 				providerID = &sent.ProviderID
 			}
+			var gatewayName, gatewayDriver *string
+			if in.GatewayName != "" {
+				gatewayName = &in.GatewayName
+			}
+			if in.GatewayDriver != "" {
+				gatewayDriver = &in.GatewayDriver
+			}
 			messages = append(messages, models.Message{
-				CampaignID: campaign.ID,
-				UserID:     in.UserID,
-				Recipient:  recipient,
-				Body:       in.Body,
-				Encoding:   string(quote.Analysis.Encoding),
-				Segments:   int64(quote.Analysis.Segments),
-				CostPaisa:  quote.CostPaisa / int64(len(valid)),
-				Status:     status,
-				ProviderID: providerID,
+				CampaignID:    campaign.ID,
+				UserID:        in.UserID,
+				Recipient:     recipient,
+				Body:          in.Body,
+				Encoding:      string(quote.Analysis.Encoding),
+				Segments:      int64(quote.Analysis.Segments),
+				CostPaisa:     quote.CostPaisa / int64(len(valid)),
+				Status:        status,
+				ProviderID:    providerID,
+				GatewayID:     in.GatewayID,
+				GatewayName:   gatewayName,
+				GatewayDriver: gatewayDriver,
+				// PHP gateway_txnid: the provider transaction id,
+				// same value as provider_id (DLR lookup key).
+				GatewayTxnID:   providerID,
+				ScheduledAt:    in.ScheduledAt,
+				Source:         &in.Source,
+				LegacySenderID: in.SenderID,
 			})
 		}
 		if err := model.CreateMany(ctx, messages); err != nil {
@@ -149,13 +201,14 @@ func SendSMS(ctx context.Context, gateway sms.Gateway, rates sms.Rates, in SendI
 		if err := creditResellerProfit(ctx, in, quote, len(valid)); err != nil {
 			return err
 		}
-		result = SendResult{Campaign: campaign, Quote: quote, BalanceAfter: entry.BalanceAfterPaisa, MessageIDs: messageIDs(messages)}
+		result = SendResult{Campaign: campaign, Quote: quote, BalanceAfter: entry.BalanceAfterPaisa, MessageIDs: messageIDs(messages),
+			GatewayID: in.GatewayID, GatewayName: in.GatewayName, GatewayDriver: in.GatewayDriver}
 		return nil
 	})
 	if err != nil {
 		return result, err
 	}
-	if in.Queued {
+	if in.Queued && !scheduledFuture {
 		for _, id := range result.MessageIDs {
 			// Best effort: a failed dispatch leaves the message queued for
 			// the scheduler's re-dispatch sweep, never lost or double-sent
@@ -186,7 +239,7 @@ func buyRatePaisa(u models.User, masking bool) int64 {
 	switch u.Role {
 	case models.RoleSSP:
 		def = 32
-	case models.RoleAdmin:
+	case models.RoleAdmin, models.RoleSuperAdmin:
 		def = 24
 	}
 	if masking {
@@ -195,7 +248,7 @@ func buyRatePaisa(u models.User, masking bool) int64 {
 		switch u.Role {
 		case models.RoleSSP:
 			def = 62
-		case models.RoleAdmin:
+		case models.RoleAdmin, models.RoleSuperAdmin:
 			def = 45
 		}
 	}

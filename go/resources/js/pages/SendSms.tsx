@@ -1,4 +1,4 @@
-import { Form } from '@inertiajs/react';
+import { Form, Link } from '@inertiajs/react';
 import { useMemo, useState } from 'react';
 import Layout, { buttonClass, cardClass, inputClass } from '../components/Layout';
 import type { Paginator, Rates, SenderId } from '../types';
@@ -36,14 +36,14 @@ export default function SendSms({ senders, rates, balance_paisa }: Props) {
     }, [body, recipients, senderId, senders.data, rates]);
 
     return (
-        <Layout title="SMS পাঠান">
-            <div className={`${cardClass} max-w-2xl`}>
-                <p className="mb-4 text-sm text-slate-600">বর্তমান ব্যালেন্স: <strong>{taka(balance_paisa)}</strong></p>
+        <Layout title="Send SMS">
+            <div className={`${cardClass} w-full max-w-3xl`}>
+                <p className="mb-4 text-sm text-slate-600">Current Balance: <strong>{taka(balance_paisa)}</strong></p>
                 <Form action="/send" method="post" className="space-y-4">
                     {({ errors, processing }) => (
                         <>
                             <label className="block text-sm">
-                                Sender ID (masking হলে অনুমোদিত Sender ID বাছুন)
+                                Sender ID (select an approved Sender ID for masking)
                                 <select
                                     name="sender_id"
                                     value={senderId}
@@ -60,7 +60,7 @@ export default function SendSms({ senders, rates, balance_paisa }: Props) {
                                 {errors.sender_id && <span className="text-red-600">{errors.sender_id}</span>}
                             </label>
                             <label className="block text-sm">
-                                নম্বরসমূহ (কমা বা নতুন লাইনে আলাদা করুন)
+                                Numbers (separate by comma or new line)
                                 <textarea
                                     name="recipients"
                                     required
@@ -80,18 +80,21 @@ export default function SendSms({ senders, rates, balance_paisa }: Props) {
                                     rows={5}
                                     value={body}
                                     onChange={(e) => setBody(e.target.value)}
-                                    placeholder="আপনার বার্তা লিখুন…"
+                                    placeholder="Write your message..."
                                     className={inputClass}
                                 />
                                 {errors.body && <span className="text-red-600">{errors.body}</span>}
                             </label>
                             <p className="rounded bg-slate-50 px-3 py-2 text-sm text-slate-700">
-                                {estimate.encoding === 'ucs2' ? 'বাংলা/Unicode' : 'English'} · {estimate.units} অক্ষর ·{' '}
-                                {estimate.segments} segment · {estimate.count} প্রাপক · আনুমানিক খরচ {taka(estimate.cost)}
+                                {estimate.encoding === 'ucs2' ? 'Unicode' : 'English'} · {estimate.units} characters ·{' '}
+                                {estimate.segments} segment · {estimate.count} recipients · Estimated cost {taka(estimate.cost)}
                             </p>
-                            <button type="submit" disabled={processing} className={buttonClass}>
-                                SMS পাঠান
-                            </button>
+                            <div className="flex flex-wrap gap-3">
+                                <Link href="/messages" className="rounded-md border border-slate-300 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50">Cancel</Link>
+                                <button type="submit" disabled={processing} className={buttonClass}>
+                                    Send SMS
+                                </button>
+                            </div>
                         </>
                     )}
                 </Form>

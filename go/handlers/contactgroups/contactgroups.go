@@ -13,6 +13,17 @@ import (
 type GroupForm struct {
 	Name       string  `json:"name"`
 	ContactIDs []int64 `json:"contact_ids"`
+	// Status is the PHP Active/Deactive select ("1"/"0"); nil = active
+	// on create, unchanged on update.
+	Status *string `json:"status"`
+}
+
+func (f *GroupForm) active() *bool {
+	if f.Status == nil {
+		return nil
+	}
+	v := *f.Status != "0" && *f.Status != "deactive"
+	return &v
 }
 
 func (f *GroupForm) Rules() validation.Rules {
@@ -29,9 +40,18 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	group := models.ContactGroup{UserID: user.ID, Name: form.Name}
+	group := models.ContactGroup{UserID: user.ID, Name: form.Name, Status: true}
+	if active := form.active(); active != nil {
+		group.Status = *active
+	}
 	if err := model.Create(r, &group); err != nil {
 		return web.Fail(err)
+	}
+	if active := form.active(); active != nil && !*active {
+		group.Status = false
+		if err := model.Save(r, &group); err != nil {
+			return web.Fail(err)
+		}
 	}
 
 	if len(form.ContactIDs) > 0 {
@@ -47,7 +67,7 @@ func Store(r *web.Request) *web.Response {
 		}
 	}
 
-	inertia.Flash(r, "toast", "Group তৈরি হয়েছে।")
+	inertia.Flash(r, "toast", "Group has been created.")
 	return web.Back()
 }
 
@@ -65,6 +85,6 @@ func Destroy(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	inertia.Flash(r, "toast", "Group মুছে ফেলা হয়েছে।")
+	inertia.Flash(r, "toast", "Group has been deleted.")
 	return web.Back()
 }

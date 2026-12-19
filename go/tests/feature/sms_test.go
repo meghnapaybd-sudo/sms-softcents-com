@@ -98,6 +98,7 @@ func TestRegisterCreatesACustomerAccount(t *testing.T) {
 		"phone":                 {"01712345678"},
 		"password":              {"secret-password"},
 		"password_confirmation": {"secret-password"},
+		"terms":                 {"true"},
 	}).AssertRedirect("/dashboard")
 
 	client.AssertDatabaseHas("users", db.Values{
@@ -126,4 +127,31 @@ func TestContactsAreScopedToTheirOwner(t *testing.T) {
 		Delete("/contacts/" + strconv.FormatInt(contact.ID, 10)).
 		AssertNotFound()
 	client.AssertDatabaseCount("contacts", 1)
+}
+
+// Regression (2026-12-19 live): quick-SMS with no sender selected used
+// to send with the literal label "Non-Masking", which live providers
+// reject ("Invalid Sender ID"). It must default to the user's first
+// approved Sender ID and charge that sender's rate.
+func TestQuickSMSDefaultsToFirstApprovedSender(t *testing.T) {
+	client := tests.New(t)
+	user := client.Create(factories.User, func(u *models.User) { u.BalancePaisa = 10000 })
+	sender := models.SenderID{UserID: user.ID, Name: "8809617510202", Masking: false, Status: "approved"}
+	if err := model.Create(client.Context(), &sender); err != nil {
+		t.Fatal(err)
+	}
+
+	client.ActingAs(&user).
+		From("/quick-sms").
+		Post("/quick-sms", url.Values{
+			"recipients":    {"01712345678"},
+			"body":          {"Hello"},
+			"schedule_type": {"now"},
+		}).
+		AssertRedirect("/messages")
+
+	client.AssertDatabaseHas("campaigns", db.Values{
+		"user_id": user.ID, "sender_label": "8809617510202", "status": "completed",
+	})
+	client.AssertDatabaseHas("users", db.Values{"id": user.ID, "balance_paisa": 10000 - 35})
 }

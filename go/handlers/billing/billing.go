@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"go.laravel.com/auth"
@@ -18,8 +19,30 @@ import (
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
+	"app/currency"
 	"app/models"
+	"app/uploads"
 )
+
+// gatewayNames maps payment-gateway ids to display names for the PHP
+// Payment Gateway column on recharge/subscriber lists.
+func gatewayNames(r *web.Request) (map[int64]string, error) {
+	gateways, err := model.Query[models.PaymentGateway]().Limit(200).Get(r)
+	if err != nil {
+		return nil, err
+	}
+	names := map[int64]string{}
+	for _, g := range gateways {
+		names[g.ID] = g.Name
+	}
+	return names, nil
+}
+
+// validPaymentMethods are the PHP subscribe/recharge modal methods.
+var validPaymentMethods = map[string]bool{
+	"bank": true, "bkash": true, "rocket": true, "nagad": true,
+	"upay": true, "manual": true, "cash": true,
+}
 
 func Index(r *web.Request) *web.Response {
 	user := models.CurrentUser(r)
@@ -38,21 +61,50 @@ func Index(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	// Display-only conversion (user preference or default currency);
+	// balance_paisa and every price_paisa stay BDT paisa.
+	conv, err := currency.Resolve(r, user)
+	if err != nil {
+		return web.Fail(err)
+	}
+	planDisplays := make(map[int64]string, len(plans))
+	for _, plan := range plans {
+		planDisplays[plan.ID] = conv.FormatPaisa(plan.PricePaisa)
+	}
+	names, err := gatewayNames(r)
+	if err != nil {
+		return web.Fail(err)
+	}
 	return inertia.Render("Billing", inertia.Props{
 		"plans": plans, "recharges": recharges, "subscribes": subscribes,
-		"balance_paisa": user.BalancePaisa,
+		"gateway_names":       names,
+		"balance_paisa":       user.BalancePaisa,
+		"currency":            conv.Target,
+		"balance_display":     conv.FormatPaisa(user.BalancePaisa),
+		"plan_price_displays": planDisplays,
 	})
 }
 
 type RechargeForm struct {
-	AmountPaisa int64  `json:"amount_paisa"`
-	ManualData  string `json:"manual_data"`
+	AmountPaisa int64 `json:"amount_paisa"`
+	// AmountTaka is the customer-facing amount in taka (PHP recharge
+	// modal); when present it wins over the legacy paisa field.
+	AmountTaka    float64 `json:"amount_taka"`
+	ManualData    string  `json:"manual_data"`
+	PaymentMethod string  `json:"payment_method"`
+	TransactionID string  `json:"transaction_id"`
+	GatewayID     int64   `json:"gateway_id"`
+	// Proof is the manual-gateway payment proof image (PHP checkout).
+	Proof *web.Upload `json:"proof"`
 }
 
 func (f *RechargeForm) Rules() validation.Rules {
 	return validation.For(f,
-		rule.Field(&f.AmountPaisa, rule.Required, rule.Min(100)),
+		rule.Field(&f.AmountPaisa, rule.Min(0)),
 		rule.Field(&f.ManualData, rule.Max(1000)),
+		rule.Field(&f.PaymentMethod, rule.Max(50)),
+		rule.Field(&f.TransactionID, rule.Max(100)),
+		rule.Field(&f.Proof, rule.Image, rule.Max(uploads.MaxImageKB)),
 	)
 }
 
@@ -62,14 +114,45 @@ func RechargeStore(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	amount := form.AmountPaisa
+	if form.AmountTaka > 0 {
+		amount = int64(form.AmountTaka*100 + 0.5)
+	}
+	if amount < 100 {
+		return web.Invalid("amount_taka", "Recharge at least 1 taka.")
+	}
 	var manual *string
 	if form.ManualData != "" {
 		manual = &form.ManualData
 	}
 	row := models.Recharge{
-		UserID: user.ID, AmountPaisa: form.AmountPaisa, ManualData: manual,
+		UserID: user.ID, AmountPaisa: amount, ManualData: manual,
 		InvoiceNo: fmt.Sprintf("RCH-%d-%d", time.Now().Unix(), user.ID),
 		Status:    "pending",
+	}
+	if method := strings.ToLower(strings.TrimSpace(form.PaymentMethod)); method != "" {
+		if !validPaymentMethods[method] {
+			// Gateway display names from the checkout page are kept as-is.
+			row.PaymentMethod = &form.PaymentMethod
+		} else {
+			row.PaymentMethod = &method
+		}
+	}
+	if form.TransactionID != "" {
+		row.TransactionID = &form.TransactionID
+	}
+	if form.GatewayID > 0 {
+		if _, err := model.Query[models.PaymentGateway]().
+			WhereEq("id", form.GatewayID).WhereEq("status", true).First(r); err == nil {
+			row.GatewayID = &form.GatewayID
+		}
+	}
+	if form.Proof != nil {
+		stored, err := uploads.StoreImage(r, form.Proof, "payment-proofs")
+		if err != nil {
+			return web.Fail(err)
+		}
+		row.ProofImage = &stored
 	}
 	if user.ParentID != nil {
 		row.ResellerID = user.ParentID
@@ -77,8 +160,20 @@ func RechargeStore(r *web.Request) *web.Response {
 	if err := model.Create(r, &row); err != nil {
 		return web.Fail(err)
 	}
-	inertia.Flash(r, "toast", "Recharge অনুরোধ পাঠানো হয়েছে — অনুমোদনের অপেক্ষায়।")
+	inertia.Flash(r, "toast", "Recharge request sent — awaiting approval.")
 	return web.Back()
+}
+
+type SubscribeForm struct {
+	PaymentMethod string `json:"payment_method"`
+	TransactionID string `json:"transaction_id"`
+}
+
+func (f *SubscribeForm) Rules() validation.Rules {
+	return validation.For(f,
+		rule.Field(&f.PaymentMethod, rule.Max(50)),
+		rule.Field(&f.TransactionID, rule.Max(100)),
+	)
 }
 
 func Subscribe(r *web.Request) *web.Response {
@@ -88,6 +183,9 @@ func Subscribe(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	// PHP subscribe modal: payment method + transaction id (optional —
+	// the one-click subscribe keeps working without them).
+	form, _ := r.Validate[SubscribeForm]()
 	expire := time.Now().AddDate(0, 0, durationDays(plan.Duration))
 	invoice := fmt.Sprintf("PLN-%d-%d", time.Now().Unix(), user.ID)
 	row := models.PlanSubscribe{
@@ -96,10 +194,16 @@ func Subscribe(r *web.Request) *web.Response {
 		NonMaskingRatePaisa: plan.NonMaskingRatePaisa, TotalSMS: plan.TotalSMS,
 		Status: "pending", WillExpire: &expire,
 	}
+	if method := strings.ToLower(strings.TrimSpace(form.PaymentMethod)); method != "" {
+		row.PaymentMethod = &method
+	}
+	if form.TransactionID != "" {
+		row.TransactionID = &form.TransactionID
+	}
 	if err := model.Create(r, &row); err != nil {
 		return web.Fail(err)
 	}
-	inertia.Flash(r, "toast", "Plan অনুরোধ পাঠানো হয়েছে — অনুমোদনের অপেক্ষায়।")
+	inertia.Flash(r, "toast", "Plan request sent — awaiting approval.")
 	return web.Back()
 }
 
@@ -115,18 +219,45 @@ func AdminIndex(r *web.Request) *web.Response {
 	if err := auth.Authorize(r, models.AdminOnly()); err != nil {
 		return web.Fail(err)
 	}
-	recharges, err := model.Query[models.Recharge]().With("user").
-		Latest().Latest("id").Paginate(r, r.Page(20))
+	filters, err := r.Query[struct {
+		Search string `json:"search"`
+		Status string `json:"status"`
+	}]()
 	if err != nil {
 		return web.Fail(err)
 	}
-	subscribes, err := model.Query[models.PlanSubscribe]().With("user").With("plan").
-		Latest().Latest("id").Paginate(r, r.PageNamed("subs", 20))
+	rechargeQuery := model.Query[models.Recharge]().With("user")
+	subscribeQuery := model.Query[models.PlanSubscribe]().With("user").With("plan")
+	if filters.Status != "" {
+		rechargeQuery = rechargeQuery.WhereEq("status", filters.Status)
+		subscribeQuery = subscribeQuery.WhereEq("status", filters.Status)
+	}
+	if search := strings.TrimSpace(filters.Search); search != "" {
+		pattern := "%" + search + "%"
+		rechargeQuery = rechargeQuery.WhereLike("invoice_no", pattern, false)
+		subscribeQuery = subscribeQuery.WhereLike("invoice_no", pattern, false)
+	}
+	recharges, err := rechargeQuery.Latest().Latest("id").Paginate(r, r.Page(20))
 	if err != nil {
 		return web.Fail(err)
+	}
+	subscribes, err := subscribeQuery.Latest().Latest("id").Paginate(r, r.PageNamed("subs", 20))
+	if err != nil {
+		return web.Fail(err)
+	}
+	// Payment Gateway column (PHP recharges/subscribers index).
+	gateways, err := model.Query[models.PaymentGateway]().Limit(200).Get(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	gatewayNames := map[int64]string{}
+	for _, g := range gateways {
+		gatewayNames[g.ID] = g.Name
 	}
 	return inertia.Render("AdminBilling", inertia.Props{
 		"recharges": recharges, "subscribes": subscribes,
+		"search": filters.Search, "status": filters.Status,
+		"gateway_names": gatewayNames,
 	})
 }
 
@@ -138,6 +269,7 @@ func ApproveRecharge(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	id := r.PathValue("recharge")
+	var notifyUserID, notifyAmount int64
 	err := db.Transaction(r, func(ctx context.Context) error {
 		row, err := model.Query[models.Recharge]().WhereEq("id", id).First(ctx)
 		if err != nil {
@@ -162,15 +294,20 @@ func ApproveRecharge(r *web.Request) *web.Response {
 			return err
 		}
 		row.Status = "approved"
-		return model.Save(ctx, &row)
+		if err := model.Save(ctx, &row); err != nil {
+			return err
+		}
+		notifyUserID, notifyAmount = row.UserID, row.AmountPaisa
+		return nil
 	})
 	if errors.Is(err, ErrNotPending) {
-		return web.Back().WithError("status", "এই recharge আগেই প্রসেস হয়েছে।")
+		return web.Back().WithError("status", "This recharge has already been processed.")
 	}
 	if err != nil {
 		return web.Fail(err)
 	}
-	inertia.Flash(r, "toast", "Recharge অনুমোদিত, balance যোগ হয়েছে।")
+	_ = models.NotifyRechargeApproved(r, notifyUserID, notifyAmount)
+	inertia.Flash(r, "toast", "Recharge approved, balance added.")
 	return web.Back()
 }
 
@@ -183,13 +320,13 @@ func RejectRecharge(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	if row.Status != "pending" {
-		return web.Back().WithError("status", "এই recharge আগেই প্রসেস হয়েছে।")
+		return web.Back().WithError("status", "This recharge has already been processed.")
 	}
 	row.Status = "rejected"
 	if err := model.Save(r, &row); err != nil {
 		return web.Fail(err)
 	}
-	inertia.Flash(r, "toast", "Recharge বাতিল করা হয়েছে।")
+	inertia.Flash(r, "toast", "Recharge rejected.")
 	return web.Back()
 }
 
@@ -200,6 +337,7 @@ func ApproveSubscribe(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	id := r.PathValue("subscribe")
+	var notifyUserID, notifyAmount int64
 	err := db.Transaction(r, func(ctx context.Context) error {
 		row, err := model.Query[models.PlanSubscribe]().WhereEq("id", id).First(ctx)
 		if err != nil {
@@ -234,14 +372,19 @@ func ApproveSubscribe(r *web.Request) *web.Response {
 			return err
 		}
 		row.Status = "approved"
-		return model.Save(ctx, &row)
+		if err := model.Save(ctx, &row); err != nil {
+			return err
+		}
+		notifyUserID, notifyAmount = row.UserID, row.PricePaisa
+		return nil
 	})
 	if errors.Is(err, ErrNotPending) {
-		return web.Back().WithError("status", "এই plan আগেই প্রসেস হয়েছে।")
+		return web.Back().WithError("status", "This plan has already been processed.")
 	}
 	if err != nil {
 		return web.Fail(err)
 	}
-	inertia.Flash(r, "toast", "Plan অনুমোদিত, balance ও rate আপডেট হয়েছে।")
+	_ = models.NotifyRechargeApproved(r, notifyUserID, notifyAmount)
+	inertia.Flash(r, "toast", "Plan approved, balance and rate updated.")
 	return web.Back()
 }

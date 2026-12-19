@@ -12,8 +12,10 @@ import (
 )
 
 type ContactForm struct {
-	Name  string `json:"name"`
-	Phone string `json:"phone"`
+	Name   string  `json:"name"`
+	Phone  string  `json:"phone"`
+	Email  string  `json:"email"`
+	Status *string `json:"status"`
 }
 
 func (f *ContactForm) Rules() validation.Rules {
@@ -58,15 +60,27 @@ func Store(r *web.Request) *web.Response {
 	}
 	phone, err := sms.NormalizeNumber(form.Phone)
 	if err != nil {
-		return web.Invalid("phone", "সঠিক বাংলাদেশি মোবাইল নম্বর দিন (01XXXXXXXXX)।")
+		return web.Invalid("phone", "Enter a valid Bangladeshi mobile number (01XXXXXXXXX).")
 	}
 
-	contact := models.Contact{UserID: user.ID, Name: form.Name, Phone: phone}
+	contact := models.Contact{UserID: user.ID, Name: form.Name, Phone: phone, Status: true}
+	if form.Email != "" {
+		contact.Email = &form.Email
+	}
+	if form.Status != nil {
+		contact.Status = *form.Status != "0" && *form.Status != "deactive"
+	}
 	if err := model.Create(r, &contact); err != nil {
 		return web.Fail(err)
 	}
+	if form.Status != nil && *form.Status != "active" && *form.Status != "1" {
+		contact.Status = false
+		if err := model.Save(r, &contact); err != nil {
+			return web.Fail(err)
+		}
+	}
 
-	inertia.Flash(r, "toast", "Contact যোগ হয়েছে।")
+	inertia.Flash(r, "toast", "Contact has been added.")
 	return web.Back()
 }
 
@@ -82,7 +96,7 @@ func Update(r *web.Request) *web.Response {
 	}
 	phone, err := sms.NormalizeNumber(form.Phone)
 	if err != nil {
-		return web.Invalid("phone", "সঠিক বাংলাদেশি মোবাইল নম্বর দিন (01XXXXXXXXX)।")
+		return web.Invalid("phone", "Enter a valid Bangladeshi mobile number (01XXXXXXXXX).")
 	}
 
 	contact.Name = form.Name
@@ -91,7 +105,7 @@ func Update(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	inertia.Flash(r, "toast", "Contact আপডেট হয়েছে।")
+	inertia.Flash(r, "toast", "Contact has been updated.")
 	return web.Back()
 }
 
@@ -104,7 +118,7 @@ func Destroy(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	inertia.Flash(r, "toast", "Contact মুছে ফেলা হয়েছে।")
+	inertia.Flash(r, "toast", "Contact has been deleted.")
 	return web.Back()
 }
 
